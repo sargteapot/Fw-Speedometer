@@ -7,6 +7,8 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.location.*;
 import android.media.*;
 import android.net.Uri;
@@ -61,12 +63,12 @@ public class MainActivity extends Activity implements LocationListener {
         metres=prefs.getFloat("metres",0); validSeconds=prefs.getFloat("seconds",0); max=prefs.getFloat("max",0);
         loadVehicles();
         lm=(LocationManager)getSystemService(LOCATION_SERVICE);
-        LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Color.BLACK);
+        LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(0xff05080b);
         dash=new Dashboard(); root.addView(dash,new LinearLayout.LayoutParams(-1,0,1));
-        controls=new LinearLayout(this); controls.setGravity(Gravity.CENTER); controls.setPadding(dp(8),0,dp(8),dp(8));
+        controls=new LinearLayout(this); controls.setGravity(Gravity.CENTER); controls.setPadding(dp(6),dp(3),dp(6),dp(8));
         modeBtn=button("MODE"); lockBtn=button("LOCK"); settingsBtn=button("SETTINGS");
         vehicleBtn=button("VEHICLE");performanceBtn=button("TESTS");runBtn=button("ARM");floatBtn=button("FLOAT");
-        for(Button b:new Button[]{modeBtn,vehicleBtn,performanceBtn,floatBtn,lockBtn,settingsBtn,runBtn})controls.addView(b,new LinearLayout.LayoutParams(0,dp(52),1));
+        for(Button b:new Button[]{modeBtn,vehicleBtn,performanceBtn,floatBtn,lockBtn,settingsBtn,runBtn}){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(49),1);lp.setMargins(dp(2),0,dp(2),0);controls.addView(b,lp);}
         root.addView(controls,new LinearLayout.LayoutParams(-1,-2)); setContentView(root);
         root.setOnApplyWindowInsetsListener((v,insets)->{
             if(Build.VERSION.SDK_INT>=28 && insets.getDisplayCutout()!=null){
@@ -113,9 +115,19 @@ public class MainActivity extends Activity implements LocationListener {
         floatBtn.setVisibility(performance?View.GONE:View.VISIBLE);modeBtn.setVisibility(performance?View.GONE:View.VISIBLE);vehicleBtn.setVisibility(performance?View.GONE:View.VISIBLE);settingsBtn.setVisibility(performance?View.GONE:View.VISIBLE);
         runBtn.setVisibility(performance?View.VISIBLE:View.GONE);performanceBtn.setText(performance?"BACK":"TESTS");runBtn.setText(run.active()?"STOP":"ARM");
         for(Button b:new Button[]{modeBtn,lockBtn,settingsBtn,vehicleBtn,performanceBtn,runBtn,floatBtn}){
-            b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(2),0,dp(2),0);b.setTextSize(10);b.setTextColor(accent()); b.setBackgroundTintList(ColorStateList.valueOf(0xff111820));
+            b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(2),0,dp(2),0);b.setTextSize(10);b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setLetterSpacing(.025f);b.setTextColor(b.isEnabled()?accent():0xff65707c);b.setBackgroundTintList(null);b.setBackground(controlBackground(b==modeBtn||b==lockBtn&&locked));
         }
         dash.invalidate();
+    }
+    private GradientDrawable controlFace(int top,int bottom,int stroke){
+        GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{top,bottom});
+        d.setCornerRadius(dp(9));d.setStroke(dp(1),stroke);return d;
+    }
+    private StateListDrawable controlBackground(boolean selected){
+        StateListDrawable d=new StateListDrawable();
+        d.addState(new int[]{android.R.attr.state_pressed},controlFace(0xff394655,0xff1b2430,accent()));
+        d.addState(new int[]{-android.R.attr.state_enabled},controlFace(0xff11161b,0xff0b0f13,0xff202831));
+        d.addState(new int[]{},controlFace(0xff27313b,0xff0d1218,selected?accent():0xff3b4752));return d;
     }
     private void applyScreen(){
         if(awake)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -378,24 +390,78 @@ public class MainActivity extends Activity implements LocationListener {
             p.setStyle(Paint.Style.FILL);p.setColor(color);p.setTextSize(size);p.setTextAlign(Paint.Align.CENTER);p.setTypeface(bold?Typeface.create("sans-serif-medium",Typeface.BOLD):Typeface.create("sans-serif",Typeface.NORMAL));c.drawText(s,x,y,p);
         }
         void line(Canvas c,float x,float y,float xx,float yy,int col,float width){p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(width);p.setColor(col);c.drawLine(x,y,xx,yy,p);p.setStyle(Paint.Style.FILL);}
+        int blend(int a,int b,float f){
+            return Color.rgb(Math.round(Color.red(a)+(Color.red(b)-Color.red(a))*f),Math.round(Color.green(a)+(Color.green(b)-Color.green(a))*f),Math.round(Color.blue(a)+(Color.blue(b)-Color.blue(a))*f));
+        }
         void segments(Canvas c,String value,float cx,float cy,float width,float height,int col){
-            int n=value.length();float digit=Math.min(width/(n*0.69f+(n-1)*0.13f),height),dw=digit*0.69f,gap=digit*.13f;
+            int n=value.length();
+            // Two-digit baseline avoids enormous single-digit zero and keeps speed legible.
+            int slots=Math.max(2,n);
+            float digit=Math.min(width/(slots*.64f+(slots-1)*.11f),height);
+            float dw=digit*.64f,gap=digit*.11f, t=digit*.092f, g=digit*.018f;
             float start=cx-(n*dw+(n-1)*gap)/2,y=cy-digit/2;
             for(int i=0;i<n;i++){
-                char ch=value.charAt(i);String on=ch=='-'?"g":bits[ch-'0'];float x=start+i*(dw+gap);float t=digit*.10f;
-                float a=x+t, b=x+dw-t, top=y+t/2, mid=y+digit/2, bot=y+digit-t/2;
-                float[][] xy={{a,top,b,top},{x+dw-t/2,top+t,x+dw-t/2,mid-t},{x+dw-t/2,mid+t,x+dw-t/2,bot-t},{a,bot,b,bot},{x+t/2,mid+t,x+t/2,bot-t},{x+t/2,top+t,x+t/2,mid-t},{a,mid,b,mid}};
-                for(int j=0;j<7;j++)if(on.indexOf((char)('a'+j))>=0)segment(c,xy[j],t,col);
+                char ch=value.charAt(i);String on=ch=='-'?"g":bits[ch-'0'];float x=start+i*(dw+gap);
+                float a=x+t*.5f+g,b=x+dw-t*.5f-g,top=y+t/2,mid=y+digit/2,bot=y+digit-t/2;
+                float left=x+t/2,right=x+dw-t/2;
+                float[][] xy={{a,top,b,top},{right,top+g+t*.46f,right,mid-g-t*.46f},{right,mid+g+t*.46f,right,bot-g-t*.46f},{a,bot,b,bot},{left,mid+g+t*.46f,left,bot-g-t*.46f},{left,top+g+t*.46f,left,mid-g-t*.46f},{a,mid,b,mid}};
+                for(int j=0;j<7;j++)if(on.indexOf((char)('a'+j))<0)segment(c,xy[j],t,0xff152027,false);
+                for(int j=0;j<7;j++)if(on.indexOf((char)('a'+j))>=0)segment(c,xy[j],t,col,true);
             }
         }
-        void segment(Canvas c,float[] s,float t,int col){
+        void segment(Canvas c,float[] s,float t,int col,boolean lit){
             float dx=s[2]-s[0],dy=s[3]-s[1],len=(float)Math.hypot(dx,dy);if(len<=0)return;
-            float ux=dx/len,uy=dy/len,nx=-uy*t/2,ny=ux*t/2,tip=Math.min(t*.45f,len*.25f);
-            Path path=new Path();path.moveTo(s[0],s[1]);path.lineTo(s[0]+ux*tip+nx,s[1]+uy*tip+ny);path.lineTo(s[2]-ux*tip+nx,s[3]-uy*tip+ny);path.lineTo(s[2],s[3]);path.lineTo(s[2]-ux*tip-nx,s[3]-uy*tip-ny);path.lineTo(s[0]+ux*tip-nx,s[1]+uy*tip-ny);path.close();p.setColor(col);p.setStyle(Paint.Style.FILL);c.drawPath(path,p);
+            float ux=dx/len,uy=dy/len,nx=-uy*t/2,ny=ux*t/2,tip=Math.min(t*.48f,len*.25f);
+            Path path=new Path();path.moveTo(s[0],s[1]);path.lineTo(s[0]+ux*tip+nx,s[1]+uy*tip+ny);path.lineTo(s[2]-ux*tip+nx,s[3]-uy*tip+ny);path.lineTo(s[2],s[3]);path.lineTo(s[2]-ux*tip-nx,s[3]-uy*tip-ny);path.lineTo(s[0]+ux*tip-nx,s[1]+uy*tip-ny);path.close();
+            p.setStyle(Paint.Style.FILL);
+            if(lit){
+                p.setColor(blend(col,Color.BLACK,.70f));p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeWidth(t*.20f);c.drawPath(path,p);p.setStyle(Paint.Style.FILL);
+                p.setShader(new LinearGradient(s[0]-nx,s[1]-ny,s[0]+nx,s[1]+ny,new int[]{blend(col,Color.WHITE,.34f),col,blend(col,Color.BLACK,.18f)},null,Shader.TileMode.CLAMP));
+                c.drawPath(path,p);p.setShader(null);
+            }else{p.setColor(col);c.drawPath(path,p);}
+        }
+        void panel(Canvas c,RectF r,float radius,int border){
+            p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(r.left,r.top,r.left,r.bottom,new int[]{0xff202a34,0xff101820,0xff090d12},null,Shader.TileMode.CLAMP));
+            c.drawRoundRect(r,radius,radius,p);p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));p.setColor(border);c.drawRoundRect(r,radius,radius,p);p.setStyle(Paint.Style.FILL);
         }
         void tile(Canvas c,String label,String value,float x,float y,float w,float h,float fs){
-            p.setStyle(Paint.Style.FILL);p.setColor(0xff0b1016);c.drawRoundRect(x+3,y+3,x+w-3,y+h-3,dp(9),dp(9),p);
-            text(c,label,x+w/2,y+h*.32f,fs*.65f,0xffa7b5c7,false);text(c,value,x+w/2,y+h*.77f,Math.min(fs,h*.40f),secondary(),true);
+            float gap=dp(4);RectF r=new RectF(x+gap,y+gap,x+w-gap,y+h-gap);if(r.width()<=0||r.height()<=0)return;
+            panel(c,r,dp(12),0xff38444f);
+            float labelSize=Math.min(fs*.59f,h*.22f),valSize=Math.min(fs,h*.37f);
+            text(c,label,x+w/2,y+h*.33f,labelSize,0xffaebac6,false);
+            p.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));p.setTextSize(valSize);float measured=p.measureText(value);
+            if(measured>w-gap*4)valSize*=Math.max(.25f,(w-gap*4)/measured);
+            text(c,value,x+w/2,y+h*.75f,valSize,0xffe4edf5,true);
+            line(c,x+w*.34f,y+h*.88f,x+w*.66f,y+h*.88f,blend(accent(),Color.BLACK,.45f),dp(1));
+        }
+        void dial(Canvas c,float cx,float cy,float r,float fs,int active,String digits){
+            float start=145,sweep=250;
+            RectF outer=new RectF(cx-r,cy-r,cx+r,cy+r);
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new RadialGradient(cx,cy,r,new int[]{0xff151f29,0xff080d13,0xff030608},null,Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r,p);p.setShader(null);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(r*.041f);
+            p.setShader(new LinearGradient(cx,cy-r,cx,cy+r,new int[]{0xffd5dce2,0xff4d5b67,0xff10171e,0xff78858f},new float[]{0,.26f,.75f,1},Shader.TileMode.CLAMP));
+            c.drawArc(outer,start,sweep,false,p);p.setShader(null);
+            RectF track=new RectF(cx-r*.91f,cy-r*.91f,cx+r*.91f,cy+r*.91f);
+            p.setStrokeWidth(r*.025f);p.setColor(0xff34404b);c.drawArc(track,start,sweep,false,p);
+            if(Double.isFinite(speed)){p.setColor(active);c.drawArc(track,start,(float)(sweep*Math.min(speed,range)/range),false,p);}
+            p.setStyle(Paint.Style.FILL);
+            for(int v=0;v<=range;v+=5){
+                double a=Math.toRadians(start+sweep*v/range);float cs=(float)Math.cos(a),sn=(float)Math.sin(a);boolean major=v%20==0;float inner=r*(major?.80f:.86f);
+                line(c,cx+inner*cs,cy+inner*sn,cx+r*.90f*cs,cy+r*.90f*sn,major?0xffe1e7ed:0xff62717e,major?dp(2):dp(1));
+                if(major)text(c,Integer.toString(v),cx+r*.69f*cs,cy+r*.69f*sn+fs*.24f,Math.min(fs*.74f,r*.115f),0xffdce5ec,true);
+            }
+            if(Double.isFinite(speed)){
+                double a=Math.toRadians(start+sweep*Math.min(speed,range)/range);
+                float ux=(float)Math.cos(a),uy=(float)Math.sin(a),nx=-uy*r*.025f,ny=ux*r*.025f;
+                Path needle=new Path();needle.moveTo(cx+ux*r*.79f,cy+uy*r*.79f);needle.lineTo(cx-ux*r*.15f+nx,cy-uy*r*.15f+ny);needle.lineTo(cx-ux*r*.15f-nx,cy-uy*r*.15f-ny);needle.close();
+                p.setColor(blend(active,Color.BLACK,.58f));p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(3));c.drawPath(needle,p);p.setStyle(Paint.Style.FILL);
+                p.setShader(new LinearGradient(cx-ux*r*.15f,cy-uy*r*.15f,cx+ux*r*.79f,cy+uy*r*.79f,new int[]{blend(active,Color.BLACK,.22f),active,blend(active,Color.WHITE,.52f)},null,Shader.TileMode.CLAMP));c.drawPath(needle,p);p.setShader(null);
+            }
+            p.setShader(new RadialGradient(cx-r*.018f,cy-r*.018f,r*.067f,new int[]{0xffdce4eb,0xff6a7884,0xff10161d},null,Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r*.067f,p);p.setShader(null);
+            panel(c,new RectF(cx-r*.50f,cy+r*.25f,cx+r*.50f,cy+r*.79f),dp(12),0xff35414d);
+            segments(c,digits,cx,cy+r*.48f,r*.78f,r*.34f,active);
+            text(c,"km/h",cx,cy+r*.71f,Math.min(fs*.66f,r*.10f),active,true);
         }
         void drawPerformance(Canvas c,float w,float h,float fs,int active,String digits){
             boolean wide=w>h*1.15f;float label=Math.min(w,h)*.045f;
@@ -414,16 +480,17 @@ public class MainActivity extends Activity implements LocationListener {
         String secs(double v){return Double.isFinite(v)?String.format(Locale.US,"%.1f s",v):"—";}
         String num(double d){return Double.isFinite(d)?String.format(Locale.US,"%.0f",d):"—";}
         @Override protected void onDraw(Canvas c){
-            super.onDraw(c);c.drawColor(Color.BLACK);
+            super.onDraw(c);c.drawColor(0xff05080b);
             float w=getWidth(),h=getHeight();if(w<1||h<1)return;
             boolean wide=w>h*1.15f;float fs=Math.min(w,h)*.055f;
+            p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(0,0,w*.25f,h,new int[]{0xff101923,0xff05080b,0xff070b10},null,Shader.TileMode.CLAMP));c.drawRect(0,0,w,h,p);p.setShader(null);
             int active=speedColour();
             String digits=Double.isFinite(speed)?Long.toString(Math.round(speed)):"--";
             if(performance){drawPerformance(c,w,h,fs,active,digits);return;}
-            text(c,vehicleName+" · "+distanceText(totalMetres,miles)+" total",w/2,h*.025f,fs*.55f,0xffa7b5c7,true);
+            text(c,vehicleName+"  ·  "+distanceText(totalMetres,miles)+" total",w/2,h*.032f,fs*.58f,0xffc0cbd6,true);
             if(mode==2){
-                segments(c,digits,w/2,h*.46f,w*.91f,h*.72f,active);
-                text(c,"km/h",w/2,h*.86f,fs,active,true);
+                segments(c,digits,w/2,h*.46f,w*.92f,h*.66f,active);
+                text(c,"km/h",w/2,h*.84f,fs*.92f,active,true);
                 text(c,gps,w/2,h*.96f,fs*.55f,Double.isFinite(speed)?0xff75ca99:secondary(),false);return;
             }
             float mainX=wide?w*.37f:w/2,mainY=wide?h*.50f:h*.50f;
@@ -439,27 +506,18 @@ public class MainActivity extends Activity implements LocationListener {
                 float x=w*.72f,tw=w*.28f,th=h*.135f;
                 String[] labels={"TIME","HEADING","ALTITUDE","TRIP","MAX / AVG"};
                 String[] values={new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date()),Float.isFinite(bearing)?num(bearing)+"°":"—",num(altitude),distanceText(metres,miles),num(max)+" / "+(validSeconds>0?num(metres/validSeconds*3.6):"—")};
-                for(int i=0;i<labels.length;i++)tile(c,labels[i],values[i],x,h*.03f+i*th,tw,th,fs);
+                for(int i=0;i<labels.length;i++)tile(c,labels[i],values[i],x,h*.07f+i*th,tw,th,fs);
             }
             if(mode==0){
-                segments(c,digits,mainX,mainY,wide?w*.65f:w*.88f,wide?h*.60f:h*.45f,active);
-                text(c,"km/h",mainX,wide?h*.86f:h*.76f,fs,active,true);
+                float boxW=wide?w*.65f:w*.93f,boxH=wide?h*.76f:h*.55f;
+                RectF r=new RectF(mainX-boxW/2,mainY-boxH/2,mainX+boxW/2,mainY+boxH/2);
+                panel(c,r,dp(18),0xff34434f);
+                text(c,"GPS SPEED",mainX,r.top+boxH*.13f,fs*.63f,0xffaebac6,true);
+                segments(c,digits,mainX,mainY,boxW*.86f,boxH*.64f,active);
+                text(c,"km/h",mainX,r.bottom-boxH*.075f,fs*.82f,active,true);
             }else{
-                float r=Math.min(w*(wide?.32f:.44f),h*(wide?.43f:.29f));
-                float start=145,sweep=250;
-                RectF oval=new RectF(mainX-r,mainY-r,mainX+r,mainY+r);
-                p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setColor(0xff3b424b);c.drawArc(oval,start,sweep,false,p);p.setStyle(Paint.Style.FILL);
-                for(int v=0;v<=range;v+=5){
-                    double a=Math.toRadians(start+sweep*v/range);float cs=(float)Math.cos(a),sn=(float)Math.sin(a);boolean major=v%20==0;float inner=r*(major?.86f:.93f);
-                    line(c,mainX+inner*cs,mainY+inner*sn,mainX+r*cs,mainY+r*sn,major?accent():0xff66707d,major?dp(2):dp(1));
-                    if(major)text(c,Integer.toString(v),mainX+r*.73f*cs,mainY+r*.73f*sn+fs*.27f,fs*.66f,accent(),false);
-                }
-                if(Double.isFinite(speed)){
-                    double a=Math.toRadians(start+sweep*Math.min(speed,range)/range);line(c,mainX,mainY,mainX+r*.83f*(float)Math.cos(a),mainY+r*.83f*(float)Math.sin(a),active,dp(4));
-                }
-                p.setColor(active);c.drawCircle(mainX,mainY,dp(6),p);
-                segments(c,digits,mainX,mainY+r*.51f,r*.95f,r*.36f,active);
-                text(c,"km/h",mainX,mainY+r*.82f,fs*.64f,active,false);
+                float r=Math.min(w*(wide?.31f:.44f),h*(wide?.40f:.29f));
+                dial(c,mainX,mainY,r,fs,active,digits);
             }
             String status=gps+(Float.isFinite(accuracy)?" · ±"+num(accuracy)+" m position":"")+(alerts?" · limit "+limit:"");
             text(c,status,wide?w*.50f:w/2,h*.965f,fs*.55f,Double.isFinite(speed)?0xff75ca99:secondary(),false);

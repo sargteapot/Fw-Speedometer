@@ -1,1 +1,1 @@
-v0.5-alpha:5
+v0.6-alpha:6

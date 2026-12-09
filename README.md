@@ -27,3 +27,6 @@ Overlay now moves by direct drag and drop when unlocked. Single tap no longer op
 
 ## Signing setup
 Dedicated permanent PKCS12 key generated locally in Termux, not in this repository. Upload the four named Actions secrets using authenticated gh CLI and stdin. Never regenerate an existing key. Keep encrypted off-device recovery backup. Once secrets are confirmed, maintainer can trigger a release using the validated request file. v0.5 debug CI passed; permanent release not yet verified.
+
+## v0.6-alpha — dashboard refresh
+Reworked digital and minimal seven-segment geometry to reduce gaps and keep a stable two-digit baseline; subtle inactive segments, illuminated gradient faces, recessed display, metallic analogue bezel and active speed arc, tapered needle, instrument tiles and rounded controls. Floating widget has matching gradient trim. Approved Chrome Speedo Gauge Icon from the user's file library resized to a launcher WebP; monochrome notification icon remains separate. No preference schema, package ID or signing key changes. v0.5 permanent release verified successful. Test v0.5 -> v0.6 via Settings > Check for update; release-page installer remains the existing update path, no automatic installation. Real device visual and update QA pending.
