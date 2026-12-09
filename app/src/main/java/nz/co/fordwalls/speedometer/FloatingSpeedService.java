@@ -112,7 +112,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private void createWidget(){
         int size=Math.max(64,Math.min(224,prefs.getInt("overlaySize",112)));
         widget=new LinearLayout(this);widget.setOrientation(LinearLayout.VERTICAL);widget.setGravity(Gravity.CENTER);widget.setPadding(dp(4),dp(3),dp(4),dp(3));
-        GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff26313c,0xff0c1117,0xff06090c});bg.setCornerRadius(dp(14));bg.setStroke(dp(1),0xff647382);widget.setBackground(bg);
+        GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff151e26,0xff10171d,0xff0e151a});bg.setCornerRadius(dp(14));bg.setStroke(dp(1),0xff34424e);widget.setBackground(bg);
         readout=new TextView(this);readout.setGravity(Gravity.CENTER);readout.setIncludeFontPadding(false);readout.setTextSize(size*.46f);readout.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));readout.setMaxLines(1);readout.setAutoSizeTextTypeUniformWithConfiguration(12,Math.max(12,Math.round(size*.46f)),1,android.util.TypedValue.COMPLEX_UNIT_SP);readout.setText("--");readout.setTextColor(0xffa7b5c7);
         unit=new TextView(this);unit.setGravity(Gravity.CENTER);unit.setTextSize(Math.max(10,size*.105f));unit.setText("km/h");unit.setTextColor(0xffa7b5c7);
         widget.addView(readout,new LinearLayout.LayoutParams(-1,0,1));widget.addView(unit,new LinearLayout.LayoutParams(-1,-2));
