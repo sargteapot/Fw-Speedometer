@@ -1,0 +1,252 @@
+package nz.co.fordwalls.speedometer;
+
+import android.Manifest;
+import android.app.*;
+import android.os.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.*;
+import android.location.*;
+import android.media.*;
+import android.net.Uri;
+import android.view.*;
+import android.widget.*;
+import org.json.*;
+import java.net.*;
+import java.io.*;
+import java.text.SimpleDateFormat;
+import java.util.*;
+
+public class MainActivity extends Activity implements LocationListener {
+    private static final int PERMISSION=41;
+    private static final long STALE=5000;
+    private final Handler handler=new Handler(Looper.getMainLooper());
+    private LocationManager lm;
+    private android.content.SharedPreferences prefs;
+    private Dashboard dash;
+    private LinearLayout controls;
+    private Button modeBtn, lockBtn, settingsBtn;
+    private int mode, theme, range, limit;
+    private boolean awake, night, locked, alerts, autoUpdate, running, checking;
+    private double speed=Double.NaN, max=0, metres=0, validSeconds=0, prevSpeed=Double.NaN;
+    private long fixMs=0, prevMs=0, lastBeep=0;
+    private float accuracy=Float.NaN, bearing=Float.NaN;
+    private double altitude=Double.NaN;
+    private ToneGenerator tone;
+    private String gps="Waiting for GPS";
+    private final Runnable tick=new Runnable(){public void run(){
+        if(!running)return;
+        if(fixMs>0 && SystemClock.elapsedRealtime()-fixMs>STALE){invalidateFix("GPS signal lost");}
+        dash.invalidate();
+        handler.postDelayed(this,250);
+    }};
+    @Override public void onCreate(Bundle state){
+        super.onCreate(state);
+        prefs=getSharedPreferences("settings",MODE_PRIVATE);
+        mode=prefs.getInt("mode",0); theme=prefs.getInt("theme",0); range=prefs.getInt("range",160);
+        limit=prefs.getInt("limit",90); awake=prefs.getBoolean("awake",true); night=prefs.getBoolean("night",false);
+        alerts=prefs.getBoolean("alerts",false); autoUpdate=prefs.getBoolean("autoUpdate",true);
+        metres=prefs.getFloat("metres",0); validSeconds=prefs.getFloat("seconds",0); max=prefs.getFloat("max",0);
+        lm=(LocationManager)getSystemService(LOCATION_SERVICE);
+        LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Color.BLACK);
+        dash=new Dashboard(); root.addView(dash,new LinearLayout.LayoutParams(-1,0,1));
+        controls=new LinearLayout(this); controls.setGravity(Gravity.CENTER); controls.setPadding(dp(8),0,dp(8),dp(8));
+        modeBtn=button("MODE"); lockBtn=button("LOCK"); settingsBtn=button("SETTINGS");
+        for(Button b:new Button[]{modeBtn,lockBtn,settingsBtn})controls.addView(b,new LinearLayout.LayoutParams(0,dp(52),1));
+        root.addView(controls,new LinearLayout.LayoutParams(-1,-2)); setContentView(root);
+        modeBtn.setOnClickListener(v->cycle());
+        lockBtn.setOnClickListener(v->{if(!locked){locked=true;refreshControls();}else Toast.makeText(this,"Hold to unlock",Toast.LENGTH_SHORT).show();});
+        lockBtn.setOnLongClickListener(v->{locked=false;refreshControls();return true;});
+        settingsBtn.setOnClickListener(v->settings());
+        dash.setOnClickListener(v->cycle());
+        applyScreen();refreshControls();
+        if(!precise())requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},PERMISSION);
+        if(autoUpdate && System.currentTimeMillis()-prefs.getLong("lastCheck",0)>86400000L)checkUpdate(false);
+    }
+    private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
+    private Button button(String s){Button b=new Button(this); b.setText(s);b.setTextSize(12);return b;}
+    private int accent(){return theme==1?0xff48baff:theme==2?0xffeff3f7:0xffffa51c;}
+    private int secondary(){return theme==0?0xffff6262:0xffa7b5c7;}
+    private void refreshControls(){
+        modeBtn.setText(mode==0?"DIGITAL":mode==1?"ANALOGUE":"MINIMAL");
+        lockBtn.setText(locked?"HOLD TO UNLOCK":"LOCK");
+        modeBtn.setEnabled(!locked); settingsBtn.setEnabled(!locked);
+        for(Button b:new Button[]{modeBtn,lockBtn,settingsBtn}){
+            b.setTextColor(accent()); b.setBackgroundTintList(ColorStateList.valueOf(0xff111820));
+        }
+        dash.invalidate();
+    }
+    private void applyScreen(){
+        if(awake)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        WindowManager.LayoutParams p=getWindow().getAttributes(); p.screenBrightness=night?0.18f:-1f; getWindow().setAttributes(p);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+    }
+    @Override public void onWindowFocusChanged(boolean f){super.onWindowFocusChanged(f);if(f)applyScreen();}
+    private void cycle(){if(locked)return;mode=(mode+1)%3;save();refreshControls();}
+    private boolean precise(){return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;}
+    @Override protected void onResume(){super.onResume();running=true;startGPS();handler.removeCallbacks(tick);handler.post(tick);}
+    @Override protected void onPause(){running=false;handler.removeCallbacks(tick);if(lm!=null)lm.removeUpdates(this);invalidateFix("GPS paused");save();super.onPause();}
+    @Override protected void onDestroy(){if(tone!=null)tone.release();super.onDestroy();}
+    @Override public void onRequestPermissionsResult(int req,String[] permissions,int[] results){super.onRequestPermissionsResult(req,permissions,results);if(req==PERMISSION && running)startGPS();}
+    private void startGPS(){
+        if(!precise()){invalidateFix("Precise location required");return;}
+        try{
+            lm.removeUpdates(this);
+            if(!lm.isProviderEnabled(LocationManager.GPS_PROVIDER)){invalidateFix("Enable GPS / location");return;}
+            invalidateFix("Acquiring GPS");
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,500,0,this,Looper.getMainLooper());
+        }catch(SecurityException|IllegalArgumentException e){invalidateFix("GPS unavailable");}
+    }
+    private void invalidateFix(String status){speed=Double.NaN;prevSpeed=Double.NaN;prevMs=0;fixMs=0;accuracy=Float.NaN;altitude=Double.NaN;bearing=Float.NaN;gps=status;if(dash!=null)dash.invalidate();}
+    @Override public void onProviderEnabled(String provider){if(running)startGPS();}
+    @Override public void onProviderDisabled(String provider){invalidateFix("GPS disabled");}
+    @Override public void onStatusChanged(String provider,int status,Bundle extras){}
+    @Override public void onLocationChanged(Location l){
+        long now=SystemClock.elapsedRealtime(), stamp=l.getElapsedRealtimeNanos()/1000000;
+        if(now-stamp>STALE || stamp>now+1000 || !l.hasSpeed() || !l.hasAccuracy() || l.getAccuracy()>40 || (l.hasSpeedAccuracy() && l.getSpeedAccuracyMetersPerSecond()>2.5f) || !Float.isFinite(l.getSpeed()) || l.getSpeed()<0){
+            invalidateFix("GPS speed uncertain");return;
+        }
+        double s=l.getSpeed();if(s<0.45)s=0;
+        if(prevMs>0 && stamp>prevMs && stamp-prevMs<=STALE && Double.isFinite(prevSpeed)){
+            double dt=(stamp-prevMs)/1000.0;metres+=(prevSpeed+s)*0.5*dt;validSeconds+=dt;
+        }
+        prevMs=stamp;prevSpeed=s;fixMs=stamp;speed=s*3.6;max=Math.max(max,speed);accuracy=l.getAccuracy();
+        bearing=l.hasBearing()&&speed>4?l.getBearing():Float.NaN;altitude=l.hasAltitude()?l.getAltitude():Double.NaN;
+        gps=l.hasSpeedAccuracy()?"GPS available":"GPS speed · accuracy unknown";
+        if(alerts && speed>limit && now-lastBeep>3500){
+            lastBeep=now;try{if(tone==null)tone=new ToneGenerator(AudioManager.STREAM_MUSIC,55);tone.startTone(ToneGenerator.TONE_PROP_BEEP,180);}catch(RuntimeException ignored){}
+        }
+        dash.invalidate();
+    }
+    private void save(){
+        prefs.edit().putInt("mode",mode).putInt("theme",theme).putInt("range",range).putInt("limit",limit)
+            .putBoolean("awake",awake).putBoolean("night",night).putBoolean("alerts",alerts).putBoolean("autoUpdate",autoUpdate)
+            .putFloat("metres",(float)metres).putFloat("seconds",(float)validSeconds).putFloat("max",(float)max).apply();
+    }
+    private void settings(){
+        if(locked)return;
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(18),dp(8),dp(18),dp(8));
+        addLabel(body,"Display colour");Spinner colours=new Spinner(this);colours.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Amber / red","Falcon Blue","White"}));colours.setSelection(theme);body.addView(colours);
+        addLabel(body,"Analogue dial maximum (km/h)");Spinner ranges=new Spinner(this);String[] rr={"120","160","220"};ranges.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,rr));ranges.setSelection(range==120?0:range==220?2:1);body.addView(ranges);
+        CheckBox keep=check(body,"Keep screen awake",awake), dim=check(body,"Dim night mode",night), beep=check(body,"Speed warning sound",alerts), update=check(body,"Automatic update checks",autoUpdate);
+        addLabel(body,"Warning speed (km/h)");EditText warning=new EditText(this);warning.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);warning.setText(Integer.toString(limit));body.addView(warning);
+        Button reset=button("RESET TRIP / MAX / AVERAGE");body.addView(reset);
+        reset.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Reset trip statistics?").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,w)->{metres=0;validSeconds=0;max=Double.isFinite(speed)?speed:0;prevMs=0;save();dash.invalidate();}).show());
+        Button permission=button("LOCATION SETTINGS");body.addView(permission);permission.setOnClickListener(v->{if(!precise())requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},PERMISSION);else startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS));});
+        Button updates=button("CHECK FOR UPDATE");body.addView(updates);updates.setOnClickListener(v->checkUpdate(true));
+        ScrollView scroll=new ScrollView(this);scroll.addView(body);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("FW Speedometer settings").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            int value;try{value=Integer.parseInt(warning.getText().toString());}catch(Exception e){value=0;}
+            if(value<10||value>300){warning.setError("Enter a speed from 10 to 300");return;}
+            limit=value;theme=colours.getSelectedItemPosition();range=Integer.parseInt(rr[ranges.getSelectedItemPosition()]);
+            awake=keep.isChecked();night=dim.isChecked();alerts=beep.isChecked();autoUpdate=update.isChecked();save();applyScreen();refreshControls();dialog.dismiss();
+        }));dialog.show();
+    }
+    private void addLabel(LinearLayout l,String s){TextView t=new TextView(this);t.setText(s);t.setPadding(0,dp(10),0,0);l.addView(t);}
+    private CheckBox check(LinearLayout l,String s,boolean val){CheckBox b=new CheckBox(this);b.setText(s);b.setChecked(val);l.addView(b);return b;}
+    private void checkUpdate(boolean manual){
+        if(checking)return;checking=true;
+        new Thread(()->{
+            String tag=null;int best=BuildConfig.VERSION_CODE;String error=null;
+            try{
+                URL url=new URL("https://api.github.com/repos/sargteapot/Fw-Speedometer/releases?per_page=20");
+                HttpURLConnection c=(HttpURLConnection)url.openConnection();c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setInstanceFollowRedirects(false);c.setRequestProperty("Accept","application/vnd.github+json");c.setRequestProperty("User-Agent","FW-Speedometer");
+                try{
+                    if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());
+                    ByteArrayOutputStream buf=new ByteArrayOutputStream();try(InputStream in=c.getInputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){buf.write(b,0,n);if(buf.size()>1000000)throw new IOException("Response too large");}}
+                    JSONArray releases=new JSONArray(buf.toString("UTF-8"));
+                    for(int i=0;i<releases.length();i++){JSONObject r=releases.getJSONObject(i);if(r.optBoolean("draft"))continue;String t=r.optString("tag_name");if(!t.matches("v[0-9A-Za-z.-]+"))continue;JSONArray assets=r.optJSONArray("assets");if(assets==null)continue;
+                        for(int j=0;j<assets.length();j++){String name=assets.getJSONObject(j).optString("name");java.util.regex.Matcher m=java.util.regex.Pattern.compile("FW-Speedometer-v[0-9A-Za-z.-]+-code([0-9]+)\\.apk").matcher(name);if(m.matches()){int code=Integer.parseInt(m.group(1));if(code>best){best=code;tag=t;}}}
+                    }
+                }finally{c.disconnect();}
+                prefs.edit().putLong("lastCheck",System.currentTimeMillis()).apply();
+            }catch(Exception e){error="Update check unavailable";}
+            final String found=tag,fail=error;
+            runOnUiThread(()->{checking=false;if(isFinishing()||isDestroyed())return;
+                if(found!=null)new AlertDialog.Builder(this).setTitle("FW Speedometer update available").setMessage(found+" is available. Open the official release page when parked. Android will verify the installed app signature.").setNegativeButton("Later",null).setPositiveButton("Open release",(d,w)->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/sargteapot/Fw-Speedometer/releases/tag/"+found)))).show();
+                else if(manual)Toast.makeText(this,fail==null?"No newer release found":fail,Toast.LENGTH_LONG).show();
+            });
+        }).start();
+    }
+
+    private class Dashboard extends View {
+        final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final String[] bits={"abcdef","bc","abdeg","abcdg","bcfg","acdfg","acdefg","abc","abcdefg","abcdfg"};
+        Dashboard(){super(MainActivity.this);setContentDescription("GPS speedometer display. Tap to switch display mode.");setFocusable(true);}
+        void text(Canvas c,String s,float x,float y,float size,int color,boolean bold){
+            p.setStyle(Paint.Style.FILL);p.setColor(color);p.setTextSize(size);p.setTextAlign(Paint.Align.CENTER);p.setTypeface(bold?Typeface.create("sans-serif-medium",Typeface.BOLD):Typeface.create("sans-serif",Typeface.NORMAL));c.drawText(s,x,y,p);
+        }
+        void line(Canvas c,float x,float y,float xx,float yy,int col,float width){p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(width);p.setColor(col);c.drawLine(x,y,xx,yy,p);p.setStyle(Paint.Style.FILL);}
+        void segments(Canvas c,String value,float cx,float cy,float width,float height,int col){
+            int n=value.length();float digit=Math.min(width/(n*0.69f+(n-1)*0.13f),height),dw=digit*0.69f,gap=digit*.13f;
+            float start=cx-(n*dw+(n-1)*gap)/2,y=cy-digit/2;
+            for(int i=0;i<n;i++){
+                char ch=value.charAt(i);String on=ch=='-'?"g":bits[ch-'0'];float x=start+i*(dw+gap);float t=digit*.10f;
+                float a=x+t, b=x+dw-t, top=y+t/2, mid=y+digit/2, bot=y+digit-t/2;
+                float[][] xy={{a,top,b,top},{x+dw-t/2,top+t,x+dw-t/2,mid-t},{x+dw-t/2,mid+t,x+dw-t/2,bot-t},{a,bot,b,bot},{x+t/2,mid+t,x+t/2,bot-t},{x+t/2,top+t,x+t/2,mid-t},{a,mid,b,mid}};
+                for(int j=0;j<7;j++)if(on.indexOf((char)('a'+j))>=0)segment(c,xy[j],t,col);
+            }
+        }
+        void segment(Canvas c,float[] s,float t,int col){
+            float dx=s[2]-s[0],dy=s[3]-s[1],len=(float)Math.hypot(dx,dy);if(len<=0)return;
+            float ux=dx/len,uy=dy/len,nx=-uy*t/2,ny=ux*t/2,tip=Math.min(t*.45f,len*.25f);
+            Path path=new Path();path.moveTo(s[0],s[1]);path.lineTo(s[0]+ux*tip+nx,s[1]+uy*tip+ny);path.lineTo(s[2]-ux*tip+nx,s[3]-uy*tip+ny);path.lineTo(s[2],s[3]);path.lineTo(s[2]-ux*tip-nx,s[3]-uy*tip-ny);path.lineTo(s[0]+ux*tip-nx,s[1]+uy*tip-ny);path.close();p.setColor(col);p.setStyle(Paint.Style.FILL);c.drawPath(path,p);
+        }
+        void tile(Canvas c,String label,String value,float x,float y,float w,float h,float fs){
+            p.setStyle(Paint.Style.FILL);p.setColor(0xff0b1016);c.drawRoundRect(x+3,y+3,x+w-3,y+h-3,dp(9),dp(9),p);
+            text(c,label,x+w/2,y+h*.32f,fs*.65f,0xffa7b5c7,false);text(c,value,x+w/2,y+h*.77f,fs,secondary(),true);
+        }
+        String num(double d){return Double.isFinite(d)?String.format(Locale.US,"%.0f",d):"—";}
+        @Override protected void onDraw(Canvas c){
+            super.onDraw(c);c.drawColor(Color.BLACK);
+            float w=getWidth(),h=getHeight();if(w<1||h<1)return;
+            boolean wide=w>h*1.25f;float fs=Math.min(w,h)*.055f;
+            int active=Double.isFinite(speed)&&alerts&&speed>limit?0xffff4646:accent();
+            String digits=Double.isFinite(speed)?Long.toString(Math.round(speed)):"--";
+            if(mode==2){
+                segments(c,digits,w/2,h*.46f,w*.91f,h*.72f,active);
+                text(c,"km/h",w/2,h*.86f,fs,active,true);
+                text(c,gps,w/2,h*.96f,fs*.55f,Double.isFinite(speed)?0xff75ca99:secondary(),false);return;
+            }
+            float mainX=wide?w*.37f:w/2,mainY=wide?h*.50f:h*.50f;
+            if(!wide){
+                float top=h*.025f,th=h*.105f;
+                tile(c,"TIME",new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date()),0,top,w/3,th,fs);
+                tile(c,"HEADING",Float.isFinite(bearing)?num(bearing)+"°":"—",w/3,top,w/3,th,fs);
+                tile(c,"ALTITUDE",num(altitude)+(Double.isFinite(altitude)?" m":""),w*2/3,top,w/3,th,fs);
+                tile(c,"TRIP",String.format(Locale.US,"%.1f km",metres/1000),0,h*.80f,w/3,th,fs);
+                tile(c,"MAX",num(max),w/3,h*.80f,w/3,th,fs);
+                tile(c,"AVG",validSeconds>0?num(metres/validSeconds*3.6):"—",w*2/3,h*.80f,w/3,th,fs);
+            }else{
+                float x=w*.72f,tw=w*.28f,th=h*.135f;
+                String[] labels={"TIME","HEADING","ALTITUDE","TRIP","MAX / AVG"};
+                String[] values={new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date()),Float.isFinite(bearing)?num(bearing)+"°":"—",num(altitude),String.format(Locale.US,"%.1f km",metres/1000),num(max)+" / "+(validSeconds>0?num(metres/validSeconds*3.6):"—")};
+                for(int i=0;i<labels.length;i++)tile(c,labels[i],values[i],x,h*.03f+i*th,tw,th,fs);
+            }
+            if(mode==0){
+                segments(c,digits,mainX,mainY,wide?w*.65f:w*.88f,wide?h*.60f:h*.45f,active);
+                text(c,"km/h",mainX,wide?h*.86f:h*.76f,fs,active,true);
+            }else{
+                float r=Math.min(w*(wide?.32f:.44f),h*(wide?.43f:.29f));
+                float start=145,sweep=250;
+                RectF oval=new RectF(mainX-r,mainY-r,mainX+r,mainY+r);
+                p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setColor(0xff3b424b);c.drawArc(oval,start,sweep,false,p);p.setStyle(Paint.Style.FILL);
+                for(int v=0;v<=range;v+=5){
+                    double a=Math.toRadians(start+sweep*v/range);float cs=(float)Math.cos(a),sn=(float)Math.sin(a);boolean major=v%20==0;float inner=r*(major?.86f:.93f);
+                    line(c,mainX+inner*cs,mainY+inner*sn,mainX+r*cs,mainY+r*sn,major?accent():0xff66707d,major?dp(2):dp(1));
+                    if(major)text(c,Integer.toString(v),mainX+r*.73f*cs,mainY+r*.73f*sn+fs*.27f,fs*.66f,accent(),false);
+                }
+                if(Double.isFinite(speed)){
+                    double a=Math.toRadians(start+sweep*Math.min(speed,range)/range);line(c,mainX,mainY,mainX+r*.83f*(float)Math.cos(a),mainY+r*.83f*(float)Math.sin(a),active,dp(4));
+                }
+                p.setColor(accent());c.drawCircle(mainX,mainY,dp(6),p);
+                segments(c,digits,mainX,mainY+r*.51f,r*.95f,r*.36f,active);
+                text(c,"km/h",mainX,mainY+r*.82f,fs*.64f,accent(),false);
+            }
+            String status=gps+(Float.isFinite(accuracy)?" · ±"+num(accuracy)+" m position":"")+(alerts?" · limit "+limit:"");
+            text(c,status,wide?w*.50f:w/2,h*.965f,fs*.55f,Double.isFinite(speed)?0xff75ca99:secondary(),false);
+        }
+    }
+}

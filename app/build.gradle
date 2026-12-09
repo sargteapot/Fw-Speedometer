@@ -1,0 +1,28 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'nz.co.fordwalls.speedometer'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'nz.co.fordwalls.speedometer'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1-alpha'
+    }
+    signingConfigs {
+        release {
+            if (System.getenv('FW_KEYSTORE_PATH')) {
+                storeFile file(System.getenv('FW_KEYSTORE_PATH'))
+                storePassword System.getenv('FW_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('FW_KEY_ALIAS')
+                keyPassword System.getenv('FW_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes { release { signingConfig signingConfigs.release } }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildFeatures { buildConfig true }
+}
