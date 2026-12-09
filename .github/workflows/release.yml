@@ -1,6 +1,12 @@
 name: Publish signed FW Speedometer
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/release-request.txt']
+concurrency:
+  group: signed-speedometer-release
+  cancel-in-progress: false
 permissions:
   contents: write
 jobs:
@@ -18,7 +24,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build signed release
+      - name: Validate release request
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          code=$(sed -nE 's/^[[:space:]]*versionCode ([0-9]+).*/\1/p' app/build.gradle)
+          version=$(sed -nE "s/^[[:space:]]*versionName '([^']+)'.*/\1/p" app/build.gradle)
+          test "$(cat .github/release-request.txt)" = "v$version:$code"
+      - name: Verify signing inputs and build signed release
         env:
           FW_KEYSTORE_BASE64: ${{ secrets.FW_KEYSTORE_BASE64 }}
           FW_KEYSTORE_PASSWORD: ${{ secrets.FW_KEYSTORE_PASSWORD }}
@@ -31,7 +44,7 @@ jobs:
           trap 'rm -f "$FW_KEYSTORE_PATH"' EXIT
           printf '%s' "$FW_KEYSTORE_BASE64" | base64 --decode > "$FW_KEYSTORE_PATH"
           chmod 600 "$FW_KEYSTORE_PATH"
-          gradle :app:assembleRelease
+          gradle :app:lintDebug :app:assembleRelease
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/release/app-release.apk
       - name: Publish alpha
         env:
