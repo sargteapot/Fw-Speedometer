@@ -58,7 +58,7 @@ public class MainActivity extends Activity implements LocationListener {
         super.onCreate(state);
         prefs=getSharedPreferences("settings",MODE_PRIVATE);
         updater=new AppUpdater(this,this::preUpdateBackup);
-        mode=prefs.getInt("mode",0); theme=prefs.getInt("theme",0); range=prefs.getInt("range",160);
+        mode=prefs.getInt("mode",0); theme=prefs.getInt("theme",0); range=normaliseRange(prefs.getInt("range",200));
         limit=prefs.getInt("limit",90); awake=prefs.getBoolean("awake",true); night=prefs.getBoolean("night",false);
         alerts=prefs.getBoolean("alerts",false); autoUpdate=prefs.getBoolean("autoUpdate",true);
         colourBands=prefs.getBoolean("colourBands",true); bands=SpeedBands.decode(prefs.getString("bands",""));
@@ -111,7 +111,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private int secondary(){return theme==0?0xffff6262:0xffa7b5c7;}
     private void refreshControls(){
-        modeBtn.setText(mode==0?"DIGITAL":mode==1?"ANALOGUE":"MINIMAL");
+        modeBtn.setText(mode==0?"DIGITAL":mode==1?"ANALOGUE":mode==2?"MIN\nDIGITAL":"MIN\nANALOGUE");
         lockBtn.setText(locked?"HOLD TO UNLOCK":"LOCK");
         modeBtn.setEnabled(!locked); settingsBtn.setEnabled(!locked);vehicleBtn.setEnabled(!locked);performanceBtn.setEnabled(!locked);runBtn.setEnabled(!locked);floatBtn.setEnabled(!locked&&!handingOff);
         floatBtn.setVisibility(performance?View.GONE:View.VISIBLE);modeBtn.setVisibility(performance?View.GONE:View.VISIBLE);vehicleBtn.setVisibility(performance?View.GONE:View.VISIBLE);settingsBtn.setVisibility(performance?View.GONE:View.VISIBLE);
@@ -123,13 +123,13 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private GradientDrawable controlFace(int top,int bottom,int stroke){
         GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{top,bottom});
-        d.setCornerRadius(dp(9));d.setStroke(dp(1),stroke);return d;
+        d.setCornerRadius(dp(17));d.setStroke(dp(1),stroke);return d;
     }
     private StateListDrawable controlBackground(boolean selected){
         StateListDrawable d=new StateListDrawable();
         d.addState(new int[]{android.R.attr.state_pressed},controlFace(0xff25313c,0xff202a33,accent()));
         d.addState(new int[]{-android.R.attr.state_enabled},controlFace(0xff11161b,0xff0b0f13,0xff202831));
-        d.addState(new int[]{},controlFace(0xff161e26,0xff141c23,selected?accent():0xff303b46));return d;
+        d.addState(new int[]{},controlFace(0xff161e26,0xff141c23,selected?0xff68604c:0xff222c35));return d;
     }
     private void applyScreen(){
         if(awake)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -141,7 +141,8 @@ public class MainActivity extends Activity implements LocationListener {
         applyScreen();dash.requestLayout();dash.invalidate();
     }
     @Override public void onWindowFocusChanged(boolean f){super.onWindowFocusChanged(f);if(f)applyScreen();}
-    private void cycle(){if(locked)return;mode=(mode+1)%3;save();refreshControls();}
+    private static int normaliseRange(int value){return value==120||value==220?value:200;}
+    private void cycle(){if(locked)return;mode=(mode+1)%4;save();refreshControls();}
     private boolean precise(){return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;}
     @Override protected void onResume(){
         super.onResume();
@@ -263,7 +264,7 @@ public class MainActivity extends Activity implements LocationListener {
     private void activateVehicle(JSONObject o){
         vehicleId=o.optString("id","default");vehicleName=o.optString("name","General");miles=o.optBoolean("miles",false);
         metres=readDouble("trip");totalMetres=readDouble("total");validSeconds=readDouble("seconds");max=readDouble("max");
-        mode=prefs.getInt(vk("mode"),0);theme=prefs.getInt(vk("theme"),0);range=prefs.getInt(vk("range"),160);limit=prefs.getInt(vk("limit"),90);
+        mode=prefs.getInt(vk("mode"),0);theme=prefs.getInt(vk("theme"),0);range=normaliseRange(prefs.getInt(vk("range"),200));limit=prefs.getInt(vk("limit"),90);
         alerts=prefs.getBoolean(vk("alerts"),false);colourBands=prefs.getBoolean(vk("colourBands"),true);bands=SpeedBands.decode(prefs.getString(vk("bands"),""));
         prevMs=0;prevSpeed=Double.NaN;run.clear();
         prefs.edit().putString("activeVehicle",vehicleId).apply();
@@ -301,7 +302,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(locked)return;
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(18),dp(8),dp(18),dp(8));
         addLabel(body,"Display colour");Spinner colours=new Spinner(this);colours.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Amber / red","Falcon Blue","White"}));colours.setSelection(theme);body.addView(colours);
-        addLabel(body,"Analogue dial maximum (km/h)");Spinner ranges=new Spinner(this);String[] rr={"120","160","220"};ranges.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,rr));ranges.setSelection(range==120?0:range==220?2:1);body.addView(ranges);
+        addLabel(body,"Analogue dial maximum (km/h)");Spinner ranges=new Spinner(this);String[] rr={"120","200","220"};ranges.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,rr));ranges.setSelection(range==120?0:range==220?2:1);body.addView(ranges);
         CheckBox keep=check(body,"Keep screen awake",awake), dim=check(body,"Dim night mode",night), beep=check(body,"Speed warning sound",alerts), update=check(body,"Automatic update checks",autoUpdate);
         addLabel(body,"Warning speed (km/h)");EditText warning=new EditText(this);warning.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);warning.setText(Integer.toString(limit));body.addView(warning);
         CheckBox visual=check(body,"Use custom speed colours",colourBands);
@@ -406,11 +407,12 @@ public class MainActivity extends Activity implements LocationListener {
             float dx=s[2]-s[0],dy=s[3]-s[1],len=(float)Math.hypot(dx,dy);if(len<=0)return;
             float ux=dx/len,uy=dy/len,nx=-uy*t/2,ny=ux*t/2,tip=Math.min(t*.48f,len*.25f);
             Path path=new Path();path.moveTo(s[0],s[1]);path.lineTo(s[0]+ux*tip+nx,s[1]+uy*tip+ny);path.lineTo(s[2]-ux*tip+nx,s[3]-uy*tip+ny);path.lineTo(s[2],s[3]);path.lineTo(s[2]-ux*tip-nx,s[3]-uy*tip-ny);path.lineTo(s[0]+ux*tip-nx,s[1]+uy*tip-ny);path.close();
-            p.setStyle(Paint.Style.FILL);
+            p.setStyle(Paint.Style.FILL);p.setPathEffect(new CornerPathEffect(t*.25f));
             if(lit){
                 p.setShader(new LinearGradient(s[0]-nx,s[1]-ny,s[0]+nx,s[1]+ny,new int[]{blend(col,Color.WHITE,.07f),col,blend(col,Color.BLACK,.07f)},null,Shader.TileMode.CLAMP));
                 c.drawPath(path,p);p.setShader(null);
             }else{p.setColor(col);c.drawPath(path,p);}
+            p.setPathEffect(null);
         }
         void panel(Canvas c,RectF r,float radius,int border){
             p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(r.left,r.top,r.left,r.bottom,new int[]{0xff141c23,0xff10171d,0xff0e151a},null,Shader.TileMode.CLAMP));
@@ -418,7 +420,7 @@ public class MainActivity extends Activity implements LocationListener {
         }
         void tile(Canvas c,String label,String value,float x,float y,float w,float h,float fs){
             float gap=dp(4);RectF r=new RectF(x+gap,y+gap,x+w-gap,y+h-gap);if(r.width()<=0||r.height()<=0)return;
-            panel(c,r,dp(12),0xff29353e);
+            panel(c,r,Math.min(dp(22),r.height()*.40f),0xff222c35);
             float labelSize=Math.min(fs*.59f,h*.22f),valSize=Math.min(fs,h*.37f);
             text(c,label,x+w/2,y+h*.33f,labelSize,0xffaebac6,false);
             p.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));p.setTextSize(valSize);float measured=p.measureText(value);
@@ -431,7 +433,7 @@ public class MainActivity extends Activity implements LocationListener {
             RectF outer=new RectF(cx-r,cy-r,cx+r,cy+r);
             p.setStyle(Paint.Style.FILL);
             p.setShader(new RadialGradient(cx,cy,r,new int[]{0xff10171d,0xff0c1217,0xff090e12},null,Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r,p);p.setShader(null);
-            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(r*.023f);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(r*.026f);
             p.setShader(new LinearGradient(cx,cy-r,cx,cy+r,new int[]{0xff58636e,0xff45515c,0xff333e48,0xff46515b},new float[]{0,.26f,.75f,1},Shader.TileMode.CLAMP));
             c.drawArc(outer,start,sweep,false,p);p.setShader(null);
             RectF track=new RectF(cx-r*.91f,cy-r*.91f,cx+r*.91f,cy+r*.91f);
@@ -441,17 +443,17 @@ public class MainActivity extends Activity implements LocationListener {
             for(int v=0;v<=range;v+=5){
                 double a=Math.toRadians(start+sweep*v/range);float cs=(float)Math.cos(a),sn=(float)Math.sin(a);boolean major=v%20==0;float inner=r*(major?.82f:.87f);
                 line(c,cx+inner*cs,cy+inner*sn,cx+r*.90f*cs,cy+r*.90f*sn,major?0xffe1e7ed:0xff62717e,major?dp(2):dp(1));
-                if(major){float labelSize=Math.min(fs*1.06f,r*.145f);text(c,Integer.toString(v),cx+r*.69f*cs,cy+r*.69f*sn+labelSize*.34f,labelSize,0xffe3eaf0,true);}
+                if(major){float labelSize=Math.min(fs*1.25f,r*.155f);text(c,Integer.toString(v),cx+r*.69f*cs,cy+r*.69f*sn+labelSize*.34f,labelSize,0xffe3eaf0,true);}
             }
             if(Double.isFinite(speed)){
                 double a=Math.toRadians(start+sweep*Math.min(speed,range)/range);
                 float ux=(float)Math.cos(a),uy=(float)Math.sin(a),nx=-uy*r*.025f,ny=ux*r*.025f;
                 Path needle=new Path();needle.moveTo(cx+ux*r*.79f,cy+uy*r*.79f);needle.lineTo(cx-ux*r*.15f+nx,cy-uy*r*.15f+ny);needle.lineTo(cx-ux*r*.15f-nx,cy-uy*r*.15f-ny);needle.close();
-                p.setColor(active);p.setStyle(Paint.Style.FILL);c.drawPath(needle,p);
+                p.setColor(active);p.setStyle(Paint.Style.FILL);p.setPathEffect(new CornerPathEffect(r*.012f));c.drawPath(needle,p);p.setPathEffect(null);
             }
             p.setColor(0xff37434d);c.drawCircle(cx,cy,r*.064f,p);p.setColor(0xff1c252d);c.drawCircle(cx,cy,r*.035f,p);
             // Keep the lower readout away from the zero/full-scale labels and needle.
-            segments(c,digits,cx,cy+r*.55f,r*.77f,r*.49f,active);
+            segments(c,digits,cx,cy+r*.55f,r*.87f,r*.53f,active);
             text(c,"km/h",cx,cy+r*.91f,Math.min(fs*.76f,r*.105f),active,true);
         }
         void drawPerformance(Canvas c,float w,float h,float fs,int active,String digits){
@@ -478,13 +480,18 @@ public class MainActivity extends Activity implements LocationListener {
             int active=speedColour();
             String digits=Double.isFinite(speed)?Long.toString(Math.round(speed)):"--";
             if(performance){drawPerformance(c,w,h,fs,active,digits);return;}
+            if(mode==3){
+                float radius=Math.min(w*.483f,h*.468f);
+                dial(c,w/2,h*.49f,radius,Math.min(w,h)*.067f,active,digits);
+                text(c,gps,w/2,h*.97f,fs*.55f,Double.isFinite(speed)?0xff75ca99:secondary(),false);return;
+            }
             text(c,vehicleName+"  ·  "+distanceText(totalMetres,miles)+" total",w/2,h*.032f,fs*.58f,0xffc0cbd6,true);
             if(mode==2){
                 segments(c,digits,w/2,h*.46f,w*.92f,h*.66f,active);
                 text(c,"km/h",w/2,h*.84f,fs*.92f,active,true);
                 text(c,gps,w/2,h*.96f,fs*.55f,Double.isFinite(speed)?0xff75ca99:secondary(),false);return;
             }
-            float mainX=wide?w*.37f:w/2,mainY=wide?h*.50f:h*.50f;
+            float mainX=wide?w*.36f:w/2,mainY=wide?h*.49f:h*.48f;
             if(!wide){
                 float top=h*.045f,th=h*.105f;
                 tile(c,"TIME",new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date()),0,top,w/3,th,fs);
@@ -502,12 +509,12 @@ public class MainActivity extends Activity implements LocationListener {
             if(mode==0){
                 float boxW=wide?w*.65f:w*.93f,boxH=wide?h*.76f:h*.55f;
                 RectF r=new RectF(mainX-boxW/2,mainY-boxH/2,mainX+boxW/2,mainY+boxH/2);
-                panel(c,r,dp(18),0xff29353e);
+                panel(c,r,Math.min(dp(32),r.height()*.22f),0xff222c35);
                 text(c,"GPS SPEED",mainX,r.top+boxH*.13f,fs*.63f,0xffaebac6,true);
                 segments(c,digits,mainX,mainY,boxW*.91f,boxH*.72f,active);
                 text(c,"km/h",mainX,r.bottom-boxH*.055f,fs*.82f,active,true);
             }else{
-                float r=Math.min(w*(wide?.31f:.44f),h*(wide?.40f:.29f));
+                float r=Math.min(w*(wide?.345f:.478f),h*(wide?.445f:.315f));
                 dial(c,mainX,mainY,r,fs,active,digits);
             }
             String status=gps+(Float.isFinite(accuracy)?" · ±"+num(accuracy)+" m position":"")+(alerts?" · limit "+limit:"");
