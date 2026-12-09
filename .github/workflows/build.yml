@@ -14,7 +14,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -23,6 +25,10 @@ jobs:
           mkdir -p /tmp/fw-tests
           javac -d /tmp/fw-tests app/src/main/java/nz/co/fordwalls/speedometer/SpeedBands.java tests/SpeedBandsTest.java
           java -cp /tmp/fw-tests nz.co.fordwalls.speedometer.SpeedBandsTest
+      - name: Test performance timing
+        run: |
+          javac -d /tmp/fw-tests app/src/main/java/nz/co/fordwalls/speedometer/PerformanceRun.java tests/PerformanceRunTest.java
+          java -cp /tmp/fw-tests nz.co.fordwalls.speedometer.PerformanceRunTest
       - run: gradle :app:assembleDebug :app:lintDebug
       - uses: actions/upload-artifact@v4
         with:
