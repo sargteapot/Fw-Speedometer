@@ -12,3 +12,6 @@ JDK 17, Android SDK 35, Gradle 8.9, AGP 8.7.3. Run `gradle :app:assembleDebug`. 
 
 ## Status and handover
 Initial alpha source; build and real-device GPS/permissions/rotation/alerts/update testing required. See MainActivity.java for GPS lifecycle, preferences, trip estimates and Canvas rendering. No user location or trip records committed. App icon is provisional pending approved FW product artwork.
+
+## v0.2-alpha
+All three modes respond to full-sensor rotation, including reverse landscape. Rotation preserves the running Activity and trip state; canvas redraws using current dimensions and display cutout safe insets. Independent colour bands default to green below 50, amber from 50 through 99, red from 100 upwards (rounded displayed km/h). Add/remove up to twelve bands, edit starting speeds, choose presets or enter any opaque RGB hex colour. Band changes apply after saving settings. Audio threshold is separate. Missing GPS uses neutral dashes. Unit checks cover boundaries, custom ordering, validation and persistence. CI uses preinstalled runner SDK tools rather than obsolete tools package setup. Device rotation, colour readability and GPS testing pending.
