@@ -45,7 +45,7 @@ jobs:
           printf '%s' "$FW_KEYSTORE_BASE64" | base64 --decode > "$FW_KEYSTORE_PATH"
           chmod 600 "$FW_KEYSTORE_PATH"
           gradle :app:lintDebug :app:assembleRelease
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
       - name: Publish alpha
         env:
           GH_TOKEN: ${{ github.token }}
