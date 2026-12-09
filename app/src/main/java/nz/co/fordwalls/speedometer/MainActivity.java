@@ -84,6 +84,8 @@ public class MainActivity extends Activity implements LocationListener {
         lockBtn.setOnLongClickListener(v->{locked=false;refreshControls();return true;});
         settingsBtn.setOnClickListener(v->settings());
         dash.setOnClickListener(v->{if(!performance)cycle();});
+        // Defensive unlock path if a locked minimal profile is ever restored.
+        dash.setOnLongClickListener(v->{if(minimalMode()&&locked){locked=false;refreshControls();return true;}return false;});
         vehicleBtn.setOnClickListener(v->chooseVehicle());
         floatBtn.setOnClickListener(v->overlaySettings());
         performanceBtn.setOnClickListener(v->{
@@ -110,7 +112,10 @@ public class MainActivity extends Activity implements LocationListener {
         return colourBands?bands.colour(Math.round(speed)):accent();
     }
     private int secondary(){return theme==0?0xffff6262:0xffa7b5c7;}
+    private boolean minimalMode(){return !performance&&(mode==2||mode==3);}
     private void refreshControls(){
+        // GONE returns the toolbar space to the speed display. Tapping the dashboard still cycles modes.
+        controls.setVisibility(minimalMode()?View.GONE:View.VISIBLE);
         modeBtn.setText(mode==0?"DIGITAL":mode==1?"ANALOGUE":mode==2?"MIN\nDIGITAL":"MIN\nANALOGUE");
         lockBtn.setText(locked?"HOLD TO UNLOCK":"LOCK");
         modeBtn.setEnabled(!locked); settingsBtn.setEnabled(!locked);vehicleBtn.setEnabled(!locked);performanceBtn.setEnabled(!locked);runBtn.setEnabled(!locked);floatBtn.setEnabled(!locked&&!handingOff);
@@ -481,16 +486,21 @@ public class MainActivity extends Activity implements LocationListener {
             String digits=Double.isFinite(speed)?Long.toString(Math.round(speed)):"--";
             if(performance){drawPerformance(c,w,h,fs,active,digits);return;}
             if(mode==3){
-                float radius=Math.min(w*.483f,h*.468f);
-                dial(c,w/2,h*.49f,radius,Math.min(w,h)*.067f,active,digits);
-                text(c,gps,w/2,h*.97f,fs*.55f,Double.isFinite(speed)?0xff75ca99:secondary(),false);return;
+                float radius=Math.min(w*.483f,h*.48f);
+                dial(c,w/2,h*.50f,radius,Math.min(w,h)*.067f,active,digits);
+                return;
+            }
+            if(mode==2){
+                // Centre the speed and units as one group, using the full available canvas.
+                float slots=Math.max(2,digits.length());
+                float digitHeight=Math.min(w*.95f/(slots*.64f+(slots-1)*.11f),h*.77f);
+                float unitSize=fs*1.12f,gap=fs*.60f;
+                float top=(h-digitHeight-gap-unitSize)/2;
+                segments(c,digits,w/2,top+digitHeight/2,w*.95f,digitHeight,active);
+                text(c,"km/h",w/2,top+digitHeight+gap+unitSize*.82f,unitSize,active,true);
+                return;
             }
             text(c,vehicleName+"  ·  "+distanceText(totalMetres,miles)+" total",w/2,h*.032f,fs*.58f,0xffc0cbd6,true);
-            if(mode==2){
-                segments(c,digits,w/2,h*.46f,w*.92f,h*.66f,active);
-                text(c,"km/h",w/2,h*.84f,fs*.92f,active,true);
-                text(c,gps,w/2,h*.96f,fs*.55f,Double.isFinite(speed)?0xff75ca99:secondary(),false);return;
-            }
             float mainX=wide?w*.36f:w/2,mainY=wide?h*.49f:h*.48f;
             if(!wide){
                 float top=h*.045f,th=h*.105f;
