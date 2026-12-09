@@ -16,7 +16,8 @@ import android.widget.*;
 
 public final class FloatingSpeedService extends Service implements LocationListener {
     private static FloatingSpeedService active;
-    private static final String CHANNEL="floating_speed",STOP="nz.co.fordwalls.speedometer.STOP_FLOAT";
+    static final String CHANNEL="floating_speed";
+    private static final String STOP="nz.co.fordwalls.speedometer.STOP_FLOAT",LOCK="nz.co.fordwalls.speedometer.LOCK_FLOAT",UNLOCK="nz.co.fordwalls.speedometer.UNLOCK_FLOAT";
     private final Handler handler=new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private WindowManager wm;
@@ -28,13 +29,16 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private double metres,total,seconds,max,last=Double.NaN;
     private long lastStamp=0,fix=0,lastSave=0,lastBeep=0;
     private int baseColour,limit;
-    private boolean colours,alerts,started,closing;
+    private boolean colours,alerts,started,closing,touchLocked;
+    private float requestedOpacity;
     private SpeedBands bands;
     private ToneGenerator tone;
     private float positionX,positionY;
     private final Runnable tick=new Runnable(){public void run(){
         if(closing)return;
         if(!Settings.canDrawOverlays(FloatingSpeedService.this)||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){shutdown();return;}
+        NotificationManager nm=getSystemService(NotificationManager.class);
+        if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL)==null||nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE){shutdown();return;}
         if(fix>0&&SystemClock.elapsedRealtime()-fix>5000)invalidateFix();
         handler.postDelayed(this,500);
     }};
@@ -43,9 +47,14 @@ public final class FloatingSpeedService extends Service implements LocationListe
     @Override public IBinder onBind(Intent i){return null;}
     @Override public int onStartCommand(Intent i,int flags,int startId){
         if(i!=null&&STOP.equals(i.getAction())){shutdown();return START_NOT_STICKY;}
+        if(i!=null&&(LOCK.equals(i.getAction())||UNLOCK.equals(i.getAction()))){
+            if(started&&!closing)setTouchLocked(LOCK.equals(i.getAction()));
+            else stopSelf();
+            return START_NOT_STICKY;
+        }
         if(started)return START_NOT_STICKY;
         try{
-            if(!Settings.canDrawOverlays(this)||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)throw new SecurityException();
+            if(!Settings.canDrawOverlays(this)||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED||!getSystemService(NotificationManager.class).areNotificationsEnabled())throw new SecurityException();
             prefs=getSharedPreferences("settings",MODE_PRIVATE);
             vehicleId=prefs.getString("activeVehicle","default");
             metres=read("trip");total=read("total");seconds=read("seconds");max=read("max");
@@ -53,9 +62,10 @@ public final class FloatingSpeedService extends Service implements LocationListe
             colours=prefs.getBoolean(key("colourBands"),true);bands=SpeedBands.decode(prefs.getString(key("bands"),""));limit=prefs.getInt(key("limit"),90);alerts=prefs.getBoolean(key("alerts"),false);
             NotificationManager nm=getSystemService(NotificationManager.class);
             nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Floating speedometer",NotificationManager.IMPORTANCE_LOW));
-            PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-            PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,FloatingSpeedService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-            Notification note=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_speed).setContentTitle("FW Speedometer").setContentText("Floating GPS display · tap to return").setContentIntent(open).addAction(new Notification.Action.Builder(null,"Stop",stop).build()).setOngoing(true).build();
+            if(nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE)throw new SecurityException("Notification disabled");
+            touchLocked=prefs.getBoolean("overlayLocked",false);
+            requestedOpacity=Math.max(20,Math.min(100,prefs.getInt("overlayAlpha",85)))/100f;
+            Notification note=notification();
             if(Build.VERSION.SDK_INT>=29)startForeground(71,note,android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);else startForeground(71,note);
             wm=(WindowManager)getSystemService(WINDOW_SERVICE);createWidget();
             lm=(LocationManager)getSystemService(LOCATION_SERVICE);
@@ -65,26 +75,57 @@ public final class FloatingSpeedService extends Service implements LocationListe
         }catch(RuntimeException ex){shutdown();MainActivity.overlayReady(false);}
         return START_NOT_STICKY;
     }
+    private float effectiveOpacity(){
+        if(!touchLocked||Build.VERSION.SDK_INT<31)return requestedOpacity;
+        android.hardware.input.InputManager input=getSystemService(android.hardware.input.InputManager.class);
+        float maximum=input!=null?input.getMaximumObscuringOpacityForTouch():.8f;
+        return Math.min(requestedOpacity,maximum);
+    }
+    private Notification notification(){
+        PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,FloatingSpeedService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent toggle=PendingIntent.getService(this,touchLocked?4:3,new Intent(this,FloatingSpeedService.class).setAction(touchLocked?UNLOCK:LOCK),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        String status=touchLocked?"Locked · touch passes through":"Unlocked · drag to reposition";
+        if(touchLocked&&effectiveOpacity()<requestedOpacity)status+=" · opacity limited by Android";
+        return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_speed).setContentTitle("FW Speedometer")
+            .setContentText(status).setStyle(new Notification.BigTextStyle().bigText(status)).setContentIntent(open)
+            .addAction(new Notification.Action.Builder(null,touchLocked?"Unlock":"Lock",toggle).build())
+            .addAction(new Notification.Action.Builder(null,"Stop",stop).build()).setOngoing(true).setOnlyAlertOnce(true).build();
+    }
+    private void applyTouchFlags(){
+        if(touchLocked)params.flags|=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        else params.flags&=~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        params.alpha=effectiveOpacity();
+    }
+    private void setTouchLocked(boolean value){
+        if(widget==null||closing)return;
+        touchLocked=value;
+        applyTouchFlags();
+        try{wm.updateViewLayout(widget,params);}catch(RuntimeException e){shutdown();return;}
+        prefs.edit().putBoolean("overlayLocked",touchLocked).apply();
+        rememberPosition();
+        getSystemService(NotificationManager.class).notify(71,notification());
+    }
     private String key(String k){return "vehicle."+vehicleId+"."+k;}
     private double read(String k){try{return Double.parseDouble(prefs.getString(key(k),"0"));}catch(Exception e){return 0;}}
     private int dp(float value){return Math.round(value*getResources().getDisplayMetrics().density);}
     private void createWidget(){
         int size=Math.max(64,Math.min(224,prefs.getInt("overlaySize",112)));
-        int opacity=Math.max(20,Math.min(100,prefs.getInt("overlayAlpha",85)));
         widget=new LinearLayout(this);widget.setOrientation(LinearLayout.VERTICAL);widget.setGravity(Gravity.CENTER);widget.setPadding(dp(4),dp(3),dp(4),dp(3));
         GradientDrawable bg=new GradientDrawable();bg.setColor(0xff0b1016);bg.setCornerRadius(dp(12));bg.setStroke(dp(1),0xff48515b);widget.setBackground(bg);
-        widget.setAlpha(opacity/100f);
         readout=new TextView(this);readout.setGravity(Gravity.CENTER);readout.setIncludeFontPadding(false);readout.setTextSize(size*.46f);readout.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);readout.setText("--");readout.setTextColor(0xffa7b5c7);
         unit=new TextView(this);unit.setGravity(Gravity.CENTER);unit.setTextSize(Math.max(10,size*.105f));unit.setText("km/h");unit.setTextColor(0xffa7b5c7);
         widget.addView(readout,new LinearLayout.LayoutParams(-1,0,1));widget.addView(unit,new LinearLayout.LayoutParams(-1,-2));
         params=new WindowManager.LayoutParams(dp(size),dp(size*.69f),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
         params.gravity=Gravity.TOP|Gravity.LEFT;
+        applyTouchFlags();
         positionX=clamp(prefs.getFloat("overlayX",.92f));positionY=clamp(prefs.getFloat("overlayY",.2f));
         place();
-        widget.setContentDescription("Floating GPS speed. Drag to move, tap to return to app.");
+        widget.setContentDescription("Floating GPS speed. Unlock in notification to drag.");
         widget.setOnTouchListener(new View.OnTouchListener(){
             float downX,downY;int startX,startY;boolean dragged;
             public boolean onTouch(View v,android.view.MotionEvent e){
+                if(touchLocked)return false;
                 switch(e.getActionMasked()){
                     case MotionEvent.ACTION_DOWN:downX=e.getRawX();downY=e.getRawY();startX=params.x;startY=params.y;dragged=false;return true;
                     case MotionEvent.ACTION_MOVE:
@@ -93,14 +134,11 @@ public final class FloatingSpeedService extends Service implements LocationListe
                         if(dragged){Point area=area();params.x=Math.max(0,Math.min(area.x,startX+Math.round(dx)));params.y=Math.max(0,Math.min(area.y,startY+Math.round(dy)));wm.updateViewLayout(widget,params);positionX=area.x==0?0:(float)params.x/area.x;positionY=area.y==0?0:(float)params.y/area.y;}
                         return true;
                     case MotionEvent.ACTION_UP:
-                        if(dragged)rememberPosition();else v.performClick();return true;
+                        rememberPosition();return true;
                     case MotionEvent.ACTION_CANCEL:rememberPosition();return true;
                     default:return true;
                 }
             }
-        });
-        widget.setOnClickListener(v->{
-            try{startActivity(new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));}catch(RuntimeException ignored){}
         });
         wm.addView(widget,params);
     }

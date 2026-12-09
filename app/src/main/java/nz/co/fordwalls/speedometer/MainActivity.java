@@ -19,7 +19,7 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 public class MainActivity extends Activity implements LocationListener {
-    private static final int PERMISSION=41;
+    private static final int PERMISSION=41,NOTIFICATION_PERMISSION=42;
     private static final long STALE=5000;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private LocationManager lm;
@@ -154,6 +154,7 @@ public class MainActivity extends Activity implements LocationListener {
     @Override public void onProviderDisabled(String provider){invalidateFix("GPS disabled");}
     @Override public void onStatusChanged(String provider,int status,Bundle extras){}
     @Override public void onLocationChanged(Location l){
+        if(!running||handingOff)return;
         long now=SystemClock.elapsedRealtime(), stamp=l.getElapsedRealtimeNanos()/1000000;
         if(now-stamp>STALE || stamp>now+1000 || !l.hasSpeed() || !l.hasAccuracy() || l.getAccuracy()>40 || (l.hasSpeedAccuracy() && l.getSpeedAccuracyMetersPerSecond()>2.5f) || !Float.isFinite(l.getSpeed()) || l.getSpeed()<0){
             invalidateFix("GPS speed uncertain");return;
@@ -185,7 +186,8 @@ public class MainActivity extends Activity implements LocationListener {
     private void overlaySettings(){
         if(locked||handingOff)return;
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(18),dp(8),dp(18),dp(8));
-        addLabel(body,"Floating speed display over other apps. Adjust while parked. Tap the widget to return here; drag to reposition. GPS records distance to the selected vehicle until you stop the overlay.");
+        addLabel(body,"Floating speed display over other apps. Drag to position while unlocked, then tap Lock in the notification to let touches pass through. Use the notification to unlock, stop or return here. Android may reduce opacity while locked. Adjust while parked.");
+        CheckBox startLocked=check(body,"Start locked (touch passes through)",prefs.getBoolean("overlayLocked",false));
         TextView sizeText=new TextView(this);body.addView(sizeText);
         SeekBar size=new SeekBar(this);size.setMax(160);size.setProgress(prefs.getInt("overlaySize",112)-64);body.addView(size);
         TextView alphaText=new TextView(this);body.addView(alphaText);
@@ -195,11 +197,21 @@ public class MainActivity extends Activity implements LocationListener {
         SeekBar.OnSeekBarChangeListener listener=new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}public void onProgressChanged(SeekBar b,int p,boolean u){update.run();}};
         size.setOnSeekBarChangeListener(listener);alpha.setOnSeekBarChangeListener(listener);update.run();
         new AlertDialog.Builder(this).setTitle("Floating speedometer").setView(body).setNegativeButton("Cancel",null).setNeutralButton("Reset position",(d,w)->{prefs.edit().remove("overlayX").remove("overlayY").apply();}).setPositiveButton("Start overlay",(d,w)->{
-            prefs.edit().putInt("overlaySize",64+size.getProgress()).putInt("overlayAlpha",20+alpha.getProgress()).apply();
+            prefs.edit().putInt("overlaySize",64+size.getProgress()).putInt("overlayAlpha",20+alpha.getProgress()).putBoolean("overlayLocked",startLocked.isChecked()).apply();
             if(!android.provider.Settings.canDrawOverlays(this)){
                 new AlertDialog.Builder(this).setTitle("Display over other apps").setMessage("Enable the permission for FW Speedometer, then return and tap FLOAT again.").setNegativeButton("Cancel",null).setPositiveButton("Open settings",(a,b)->startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())))).show();return;
             }
             if(!precise()){requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},PERMISSION);return;}
+            if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)){
+                new AlertDialog.Builder(this).setTitle("Notifications needed").setMessage("The floating widget uses the notification to unlock and stop. Allow notifications, then tap FLOAT again.").setNegativeButton("Cancel",null).setPositiveButton("Allow",(a,b)->requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFICATION_PERMISSION)).show();return;
+            }
+            if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&!prefs.getBoolean("askedOverlayNotifications",false)){
+                prefs.edit().putBoolean("askedOverlayNotifications",true).apply();requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFICATION_PERMISSION);return;
+            }
+            NotificationManager nm=getSystemService(NotificationManager.class);NotificationChannel channel=nm.getNotificationChannel(FloatingSpeedService.CHANNEL);
+            if(!nm.areNotificationsEnabled()||(channel!=null&&channel.getImportance()==NotificationManager.IMPORTANCE_NONE)){
+                new AlertDialog.Builder(this).setTitle("Enable floating notifications").setMessage("The overlay requires a visible notification so you can always unlock or stop it. Enable notifications, then start the overlay again.").setNegativeButton("Cancel",null).setPositiveButton("Settings",(a,b)->startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()))).show();return;
+            }
             if(!lm.isProviderEnabled(LocationManager.GPS_PROVIDER)){Toast.makeText(this,"Enable GPS first",Toast.LENGTH_LONG).show();return;}
             save();running=false;handler.removeCallbacks(tick);lm.removeUpdates(this);invalidateFix("Handing over GPS");handingOff=true;pendingOverlay=new java.lang.ref.WeakReference<>(this);refreshControls();
             try{startForegroundService(new Intent(this,FloatingSpeedService.class));}
