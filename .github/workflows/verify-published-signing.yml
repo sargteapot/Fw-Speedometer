@@ -1,0 +1,43 @@
+name: Verify published Speedometer signing identity
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-published-signing.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools build-tools;35.0.0'
+      - name: Inspect existing signed public APKs (no signing secrets)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          cd "$work"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          for spec in '0.5-alpha:5' '0.10-alpha:10'; do
+            version=${spec%:*}
+            code=${spec#*:}
+            apk="FW-Speedometer-v$version-code$code.apk"
+            gh release download "v$version" --repo "$GITHUB_REPOSITORY" --pattern "$apk" --pattern "$apk.sha256"
+            sha256sum -c "$apk.sha256"
+            "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$apk.cert"
+            "$tools/aapt" dump badging "$apk" | sed -n '1p;/^sdkVersion:/p;/^application-debuggable/p' > "$apk.info"
+            cat "$apk.info"
+            grep -F "package: name='nz.co.fordwalls.speedometer' versionCode='$code' versionName='$version'" "$apk.info"
+            ! grep -q '^application-debuggable' "$apk.info"
+            sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([a-fA-F0-9]{64})$/\1/p' "$apk.cert" | tr A-F a-f > "$apk.pin"
+            test "$(wc -l < "$apk.pin")" = 1
+            grep -Eq '^[a-f0-9]{64}$' "$apk.pin"
+          done
+          cmp FW-Speedometer-v0.5-alpha-code5.apk.pin FW-Speedometer-v0.10-alpha-code10.apk.pin
+          printf 'Verified permanent certificate SHA-256: '
+          cat FW-Speedometer-v0.10-alpha-code10.apk.pin
