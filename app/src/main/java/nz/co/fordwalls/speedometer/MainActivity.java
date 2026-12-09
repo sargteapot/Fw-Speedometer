@@ -26,7 +26,9 @@ public class MainActivity extends Activity implements LocationListener {
     private android.content.SharedPreferences prefs;
     private Dashboard dash;
     private LinearLayout controls;
-    private Button modeBtn, lockBtn, settingsBtn, vehicleBtn, performanceBtn, runBtn;
+    private Button modeBtn, lockBtn, settingsBtn, vehicleBtn, performanceBtn, runBtn, floatBtn;
+    private boolean handingOff=false;
+    private static java.lang.ref.WeakReference<MainActivity> pendingOverlay=new java.lang.ref.WeakReference<>(null);
     private boolean performance=false;
     private final PerformanceRun run=new PerformanceRun();
     private String vehicleId="default",vehicleName="General";
@@ -63,8 +65,8 @@ public class MainActivity extends Activity implements LocationListener {
         dash=new Dashboard(); root.addView(dash,new LinearLayout.LayoutParams(-1,0,1));
         controls=new LinearLayout(this); controls.setGravity(Gravity.CENTER); controls.setPadding(dp(8),0,dp(8),dp(8));
         modeBtn=button("MODE"); lockBtn=button("LOCK"); settingsBtn=button("SETTINGS");
-        vehicleBtn=button("VEHICLE");performanceBtn=button("TESTS");runBtn=button("ARM");
-        for(Button b:new Button[]{modeBtn,vehicleBtn,performanceBtn,lockBtn,settingsBtn,runBtn})controls.addView(b,new LinearLayout.LayoutParams(0,dp(52),1));
+        vehicleBtn=button("VEHICLE");performanceBtn=button("TESTS");runBtn=button("ARM");floatBtn=button("FLOAT");
+        for(Button b:new Button[]{modeBtn,vehicleBtn,performanceBtn,floatBtn,lockBtn,settingsBtn,runBtn})controls.addView(b,new LinearLayout.LayoutParams(0,dp(52),1));
         root.addView(controls,new LinearLayout.LayoutParams(-1,-2)); setContentView(root);
         root.setOnApplyWindowInsetsListener((v,insets)->{
             if(Build.VERSION.SDK_INT>=28 && insets.getDisplayCutout()!=null){
@@ -79,6 +81,7 @@ public class MainActivity extends Activity implements LocationListener {
         settingsBtn.setOnClickListener(v->settings());
         dash.setOnClickListener(v->{if(!performance)cycle();});
         vehicleBtn.setOnClickListener(v->chooseVehicle());
+        floatBtn.setOnClickListener(v->overlaySettings());
         performanceBtn.setOnClickListener(v->{
             if(locked)return;
             if(performance){run.finish("Test ended");performance=false;refreshControls();}
@@ -106,10 +109,10 @@ public class MainActivity extends Activity implements LocationListener {
     private void refreshControls(){
         modeBtn.setText(mode==0?"DIGITAL":mode==1?"ANALOGUE":"MINIMAL");
         lockBtn.setText(locked?"HOLD TO UNLOCK":"LOCK");
-        modeBtn.setEnabled(!locked); settingsBtn.setEnabled(!locked);vehicleBtn.setEnabled(!locked);performanceBtn.setEnabled(!locked);runBtn.setEnabled(!locked);
-        modeBtn.setVisibility(performance?View.GONE:View.VISIBLE);vehicleBtn.setVisibility(performance?View.GONE:View.VISIBLE);settingsBtn.setVisibility(performance?View.GONE:View.VISIBLE);
+        modeBtn.setEnabled(!locked); settingsBtn.setEnabled(!locked);vehicleBtn.setEnabled(!locked);performanceBtn.setEnabled(!locked);runBtn.setEnabled(!locked);floatBtn.setEnabled(!locked&&!handingOff);
+        floatBtn.setVisibility(performance?View.GONE:View.VISIBLE);modeBtn.setVisibility(performance?View.GONE:View.VISIBLE);vehicleBtn.setVisibility(performance?View.GONE:View.VISIBLE);settingsBtn.setVisibility(performance?View.GONE:View.VISIBLE);
         runBtn.setVisibility(performance?View.VISIBLE:View.GONE);performanceBtn.setText(performance?"BACK":"TESTS");runBtn.setText(run.active()?"STOP":"ARM");
-        for(Button b:new Button[]{modeBtn,lockBtn,settingsBtn,vehicleBtn,performanceBtn,runBtn}){
+        for(Button b:new Button[]{modeBtn,lockBtn,settingsBtn,vehicleBtn,performanceBtn,runBtn,floatBtn}){
             b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(2),0,dp(2),0);b.setTextSize(10);b.setTextColor(accent()); b.setBackgroundTintList(ColorStateList.valueOf(0xff111820));
         }
         dash.invalidate();
@@ -126,9 +129,16 @@ public class MainActivity extends Activity implements LocationListener {
     @Override public void onWindowFocusChanged(boolean f){super.onWindowFocusChanged(f);if(f)applyScreen();}
     private void cycle(){if(locked)return;mode=(mode+1)%3;save();refreshControls();}
     private boolean precise(){return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;}
-    @Override protected void onResume(){super.onResume();running=true;startGPS();handler.removeCallbacks(tick);handler.post(tick);}
-    @Override protected void onPause(){running=false;handler.removeCallbacks(tick);if(lm!=null)lm.removeUpdates(this);invalidateFix("GPS paused");save();super.onPause();}
-    @Override protected void onDestroy(){if(tone!=null)tone.release();super.onDestroy();}
+    @Override protected void onResume(){
+        super.onResume();
+        if(handingOff||FloatingSpeedService.isActive()){
+            FloatingSpeedService.stopForActivity();stopService(new Intent(this,FloatingSpeedService.class));
+            handingOff=false;loadVehicles();refreshControls();
+        }
+        running=true;startGPS();handler.removeCallbacks(tick);handler.post(tick);
+    }
+    @Override protected void onPause(){running=false;handler.removeCallbacks(tick);if(lm!=null)lm.removeUpdates(this);invalidateFix("GPS paused");if(!handingOff)save();super.onPause();}
+    @Override protected void onDestroy(){if(tone!=null)tone.release();if(pendingOverlay.get()==this)pendingOverlay.clear();super.onDestroy();}
     @Override public void onRequestPermissionsResult(int req,String[] permissions,int[] results){super.onRequestPermissionsResult(req,permissions,results);if(req==PERMISSION && running)startGPS();}
     private void startGPS(){
         if(!precise()){invalidateFix("Precise location required");return;}
@@ -171,6 +181,36 @@ public class MainActivity extends Activity implements LocationListener {
             .putBoolean("colourBands",colourBands).putString("bands",bands.encode())
             .putBoolean("awake",awake).putBoolean("night",night).putBoolean("alerts",alerts).putBoolean("autoUpdate",autoUpdate)
             .putFloat("metres",(float)metres).putFloat("seconds",(float)validSeconds).putFloat("max",(float)max).apply();
+    }
+    private void overlaySettings(){
+        if(locked||handingOff)return;
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(18),dp(8),dp(18),dp(8));
+        addLabel(body,"Floating speed display over other apps. Adjust while parked. Tap the widget to return here; drag to reposition. GPS records distance to the selected vehicle until you stop the overlay.");
+        TextView sizeText=new TextView(this);body.addView(sizeText);
+        SeekBar size=new SeekBar(this);size.setMax(160);size.setProgress(prefs.getInt("overlaySize",112)-64);body.addView(size);
+        TextView alphaText=new TextView(this);body.addView(alphaText);
+        SeekBar alpha=new SeekBar(this);alpha.setMax(80);alpha.setProgress(prefs.getInt("overlayAlpha",85)-20);body.addView(alpha);
+        TextView preview=new TextView(this);preview.setGravity(Gravity.CENTER);preview.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);preview.setText("83 km/h");preview.setTextColor(speedColour());preview.setBackgroundColor(0xff101820);body.addView(preview,new LinearLayout.LayoutParams(-1,dp(80)));
+        Runnable update=()->{sizeText.setText("Size: "+(64+size.getProgress())+" dp");alphaText.setText("Opacity: "+(20+alpha.getProgress())+"%");preview.setTextSize((64+size.getProgress())*.24f);preview.setAlpha((20+alpha.getProgress())/100f);};
+        SeekBar.OnSeekBarChangeListener listener=new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}public void onProgressChanged(SeekBar b,int p,boolean u){update.run();}};
+        size.setOnSeekBarChangeListener(listener);alpha.setOnSeekBarChangeListener(listener);update.run();
+        new AlertDialog.Builder(this).setTitle("Floating speedometer").setView(body).setNegativeButton("Cancel",null).setNeutralButton("Reset position",(d,w)->{prefs.edit().remove("overlayX").remove("overlayY").apply();}).setPositiveButton("Start overlay",(d,w)->{
+            prefs.edit().putInt("overlaySize",64+size.getProgress()).putInt("overlayAlpha",20+alpha.getProgress()).apply();
+            if(!android.provider.Settings.canDrawOverlays(this)){
+                new AlertDialog.Builder(this).setTitle("Display over other apps").setMessage("Enable the permission for FW Speedometer, then return and tap FLOAT again.").setNegativeButton("Cancel",null).setPositiveButton("Open settings",(a,b)->startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())))).show();return;
+            }
+            if(!precise()){requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},PERMISSION);return;}
+            if(!lm.isProviderEnabled(LocationManager.GPS_PROVIDER)){Toast.makeText(this,"Enable GPS first",Toast.LENGTH_LONG).show();return;}
+            save();running=false;handler.removeCallbacks(tick);lm.removeUpdates(this);invalidateFix("Handing over GPS");handingOff=true;pendingOverlay=new java.lang.ref.WeakReference<>(this);refreshControls();
+            try{startForegroundService(new Intent(this,FloatingSpeedService.class));}
+            catch(RuntimeException ex){overlayReady(false);}
+        }).show();
+    }
+    static void overlayReady(boolean success){
+        MainActivity a=pendingOverlay.get();pendingOverlay.clear();
+        if(a==null||a.isFinishing()||a.isDestroyed())return;
+        if(success){a.moveTaskToBack(true);}
+        else{a.handingOff=false;a.running=true;a.startGPS();a.handler.removeCallbacks(a.tick);a.handler.post(a.tick);a.refreshControls();Toast.makeText(a,"Unable to start floating speedometer",Toast.LENGTH_LONG).show();}
     }
     private JSONObject newVehicle(String id,String name,boolean useMiles){
         JSONObject o=new JSONObject();try{o.put("id",id);o.put("name",name);o.put("miles",useMiles);}catch(JSONException e){throw new IllegalStateException(e);}return o;
