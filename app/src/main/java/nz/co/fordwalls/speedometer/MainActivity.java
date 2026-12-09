@@ -27,6 +27,7 @@ public class MainActivity extends Activity implements LocationListener {
     private LocationManager lm;
     private android.content.SharedPreferences prefs;
     private Dashboard dash;
+    private AppUpdater updater;
     private LinearLayout controls;
     private Button modeBtn, lockBtn, settingsBtn, vehicleBtn, performanceBtn, runBtn, floatBtn;
     private boolean handingOff=false;
@@ -56,6 +57,7 @@ public class MainActivity extends Activity implements LocationListener {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         prefs=getSharedPreferences("settings",MODE_PRIVATE);
+        updater=new AppUpdater(this,this::preUpdateBackup);
         mode=prefs.getInt("mode",0); theme=prefs.getInt("theme",0); range=prefs.getInt("range",160);
         limit=prefs.getInt("limit",90); awake=prefs.getBoolean("awake",true); night=prefs.getBoolean("night",false);
         alerts=prefs.getBoolean("alerts",false); autoUpdate=prefs.getBoolean("autoUpdate",true);
@@ -98,7 +100,7 @@ public class MainActivity extends Activity implements LocationListener {
         });
         applyScreen();refreshControls();
         if(!precise())requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},PERMISSION);
-        if(autoUpdate && System.currentTimeMillis()-prefs.getLong("lastCheck",0)>86400000L)checkUpdate(false);
+        handler.postDelayed(()->{if(!isFinishing()&&!isDestroyed()&&running)updater.startup();},1200);
     }
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private Button button(String s){Button b=new Button(this); b.setText(s);b.setTextSize(12);return b;}
@@ -357,29 +359,20 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void addLabel(LinearLayout l,String s){TextView t=new TextView(this);t.setText(s);t.setPadding(0,dp(10),0,0);l.addView(t);}
     private CheckBox check(LinearLayout l,String s,boolean val){CheckBox b=new CheckBox(this);b.setText(s);b.setChecked(val);l.addView(b);return b;}
-    private void checkUpdate(boolean manual){
-        if(checking)return;checking=true;
-        new Thread(()->{
-            String tag=null;int best=BuildConfig.VERSION_CODE;String error=null;
-            try{
-                URL url=new URL("https://api.github.com/repos/sargteapot/Fw-Speedometer/releases?per_page=20");
-                HttpURLConnection c=(HttpURLConnection)url.openConnection();c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setInstanceFollowRedirects(false);c.setRequestProperty("Accept","application/vnd.github+json");c.setRequestProperty("User-Agent","FW-Speedometer");
-                try{
-                    if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());
-                    ByteArrayOutputStream buf=new ByteArrayOutputStream();try(InputStream in=c.getInputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){buf.write(b,0,n);if(buf.size()>1000000)throw new IOException("Response too large");}}
-                    JSONArray releases=new JSONArray(buf.toString("UTF-8"));
-                    for(int i=0;i<releases.length();i++){JSONObject r=releases.getJSONObject(i);if(r.optBoolean("draft"))continue;String t=r.optString("tag_name");if(!t.matches("v[0-9A-Za-z.-]+"))continue;JSONArray assets=r.optJSONArray("assets");if(assets==null)continue;
-                        for(int j=0;j<assets.length();j++){String name=assets.getJSONObject(j).optString("name");java.util.regex.Matcher m=java.util.regex.Pattern.compile("FW-Speedometer-v[0-9A-Za-z.-]+-code([0-9]+)\\.apk").matcher(name);if(m.matches()){int code=Integer.parseInt(m.group(1));if(code>best){best=code;tag=t;}}}
-                    }
-                }finally{c.disconnect();}
-                prefs.edit().putLong("lastCheck",System.currentTimeMillis()).apply();
-            }catch(Exception e){error="Update check unavailable";}
-            final String found=tag,fail=error;
-            runOnUiThread(()->{checking=false;if(isFinishing()||isDestroyed())return;
-                if(found!=null)new AlertDialog.Builder(this).setTitle("FW Speedometer update available").setMessage(found+" is available. Open the official release page when parked. Android will verify the installed app signature.").setNegativeButton("Later",null).setPositiveButton("Open release",(d,w)->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/sargteapot/Fw-Speedometer/releases/tag/"+found)))).show();
-                else if(manual)Toast.makeText(this,fail==null?"No newer release found":fail,Toast.LENGTH_LONG).show();
-            });
-        }).start();
+    private void checkUpdate(boolean manual){if(updater!=null)updater.check(manual);}
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request==51&&updater!=null)updater.onPermissionResult();
+    }
+    private void preUpdateBackup(){
+        save();
+        android.util.AtomicFile backup=new android.util.AtomicFile(new File(getFilesDir(),"pre-update-recovery.json"));
+        FileOutputStream out=null;
+        try{
+            JSONObject snapshot=new JSONObject();
+            for(Map.Entry<String,?> entry:prefs.getAll().entrySet())snapshot.put(entry.getKey(),entry.getValue());
+            out=backup.startWrite();out.write(snapshot.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));backup.finishWrite(out);
+        }catch(Exception e){if(out!=null)backup.failWrite(out);throw new IllegalStateException("Recovery snapshot failed; update cancelled",e);}
     }
 
     private class Dashboard extends View {
