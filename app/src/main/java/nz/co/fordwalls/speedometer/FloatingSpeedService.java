@@ -18,6 +18,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private static FloatingSpeedService active;
     static final String CHANNEL="floating_speed";
     static final String HOME_WIDGET="nz.co.fordwalls.speedometer.HOME_WIDGET";
+    static final String STATUS_ONLY="nz.co.fordwalls.speedometer.STATUS_ONLY";
     private static final String STOP="nz.co.fordwalls.speedometer.STOP_FLOAT",LOCK="nz.co.fordwalls.speedometer.LOCK_FLOAT",UNLOCK="nz.co.fordwalls.speedometer.UNLOCK_FLOAT";
     private final Handler handler=new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -33,7 +34,9 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private double metres,total,averageMetres,seconds,max,last=Double.NaN;
     private long lastStamp=0,fix=0,lastSave=0,lastBeep=0,trackingSinceMs;
     private int baseColour,limit;
-    private boolean colours,alerts,started,closing,touchLocked,homeOnly,mph;
+    private boolean colours,alerts,started,closing,touchLocked,homeOnly,statusOnly,mph;
+    private long noticeAt;
+    private String noticeKey="";
     private float requestedOpacity;
     private SpeedBands bands;
     private ToneGenerator tone;
@@ -41,11 +44,11 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private final Runnable tick=new Runnable(){public void run(){
         if(closing)return;
         if(SpeedWidget.paused(FloatingSpeedService.this)){shutdown();return;}
-        if((!homeOnly&&!Settings.canDrawOverlays(FloatingSpeedService.this))||(homeOnly&&(!SpeedWidget.enabled||!SpeedWidget.present(FloatingSpeedService.this)))||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){shutdown();return;}
+        if((!homeOnly&&!Settings.canDrawOverlays(FloatingSpeedService.this))||(homeOnly&&!SpeedNotice.enabled(FloatingSpeedService.this)&&(!SpeedWidget.enabled||!SpeedWidget.present(FloatingSpeedService.this)))||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){shutdown();return;}
         NotificationManager nm=getSystemService(NotificationManager.class);
         if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL)==null||nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE){shutdown();return;}
         if(fix>0&&SystemClock.elapsedRealtime()-fix>5000)invalidateFix();
-        handler.postDelayed(this,500);
+        publishSpeedNotice();handler.postDelayed(this,500);
     }};
     static boolean isActive(){return active!=null;}
     static void stopForActivity(){if(active!=null)active.shutdown(true);}
@@ -60,7 +63,8 @@ public final class FloatingSpeedService extends Service implements LocationListe
         }
         if(started)return START_NOT_STICKY;
         if(closing){stopSelf();return START_NOT_STICKY;}
-        homeOnly=i!=null&&HOME_WIDGET.equals(i.getAction());
+        statusOnly=i!=null&&STATUS_ONLY.equals(i.getAction());
+        homeOnly=statusOnly||(i!=null&&HOME_WIDGET.equals(i.getAction()));
         try{
             if((!homeOnly&&!Settings.canDrawOverlays(this))||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED||!getSystemService(NotificationManager.class).areNotificationsEnabled())throw new SecurityException();
             prefs=getSharedPreferences("settings",MODE_PRIVATE);mph=prefs.getBoolean("speedMph",false);
@@ -76,12 +80,12 @@ public final class FloatingSpeedService extends Service implements LocationListe
             Notification note=notification();
             if(Build.VERSION.SDK_INT>=29)startForeground(71,note,android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);else startForeground(71,note);
             if(SpeedWidget.paused(this)){shutdown();return START_NOT_STICKY;}
-            if(homeOnly&&(!SpeedWidget.enabled||MainActivity.isTracking())){shutdown(MainActivity.isTracking());return START_NOT_STICKY;}
+            if(homeOnly&&(MainActivity.isTracking()||(!SpeedWidget.enabled&&!SpeedNotice.enabled(this)))){shutdown(MainActivity.isTracking());return START_NOT_STICKY;}
             if(!homeOnly){wm=(WindowManager)getSystemService(WINDOW_SERVICE);createWidget();}
             lm=(LocationManager)getSystemService(LOCATION_SERVICE);
             if(!lm.isProviderEnabled(LocationManager.GPS_PROVIDER))throw new IllegalStateException("GPS disabled");
             trackingSinceMs=SystemClock.elapsedRealtime();lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,500,0,this,Looper.getMainLooper());
-            started=true;active=this;handler.post(tick);if(!homeOnly)MainActivity.overlayReady(true);
+            started=true;active=this;noticeKey="--";noticeAt=SystemClock.elapsedRealtime();handler.post(tick);if(!homeOnly)MainActivity.overlayReady(true);
         }catch(RuntimeException ex){shutdown();if(!homeOnly)MainActivity.overlayReady(false);}
         return START_NOT_STICKY;
     }
@@ -95,13 +99,20 @@ public final class FloatingSpeedService extends Service implements LocationListe
         PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,FloatingSpeedService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent toggle=PendingIntent.getService(this,touchLocked?4:3,new Intent(this,FloatingSpeedService.class).setAction(touchLocked?UNLOCK:LOCK),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        if(homeOnly)return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_speed).setContentTitle("FW Speedometer").setContentText("Home-screen speed tracking active").setContentIntent(open).addAction(new Notification.Action.Builder(null,"Stop",stop).build()).setOngoing(true).setOnlyAlertOnce(true).build();
+        if(homeOnly)return SpeedNotice.decorate(this,new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_speed).setContentTitle("FW Speedometer").setContentText(statusOnly?"GPS speed tracking active":"Home-screen speed tracking active").setContentIntent(open).addAction(new Notification.Action.Builder(null,"Stop",stop).build()).setOngoing(true).setOnlyAlertOnce(true),last*3.6,mph).build();
         String status=touchLocked?"Locked · touch passes through":"Unlocked · drag to reposition";
         if(touchLocked&&effectiveOpacity()<requestedOpacity)status+=" · opacity limited by Android";
-        return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_speed).setContentTitle("FW Speedometer")
+        return SpeedNotice.decorate(this,new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_speed).setContentTitle("FW Speedometer")
             .setContentText(status).setStyle(new Notification.BigTextStyle().bigText(status)).setContentIntent(open)
             .addAction(new Notification.Action.Builder(null,touchLocked?"Unlock":"Lock",toggle).build())
-            .addAction(new Notification.Action.Builder(null,"Stop",stop).build()).setOngoing(true).setOnlyAlertOnce(true).build();
+            .addAction(new Notification.Action.Builder(null,"Stop",stop).build()).setOngoing(true).setOnlyAlertOnce(true),last*3.6,mph).build();
+    }
+    private void publishSpeedNotice(){
+        if(!started||closing||!SpeedNotice.enabled(this))return;
+        String key=SpeedNotice.reading(last*3.6,mph);long now=SystemClock.elapsedRealtime();
+        if(key.equals(noticeKey)||(Double.isFinite(last)&&now-noticeAt<1000))return;
+        noticeKey=key;noticeAt=now;
+        try{getSystemService(NotificationManager.class).notify(71,notification());}catch(RuntimeException ignored){}
     }
     private void applyTouchFlags(){
         if(touchLocked)params.flags|=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
@@ -126,7 +137,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         widget=new LinearLayout(this);widget.setOrientation(LinearLayout.VERTICAL);widget.setGravity(Gravity.CENTER);widget.setPadding(dp(4),dp(3),dp(4),dp(3));
         GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff151e26,0xff10171d,0xff0e151a});bg.setCornerRadius(dp(20));bg.setStroke(dp(1),0xff28343e);widget.setBackground(bg);
         readout=new DigitView();
-        unit=new TextView(this);unit.setGravity(Gravity.CENTER);unit.setTextSize(Math.max(10,size*.105f));unit.setText(SpeedBands.unit(mph));unit.setTextColor(0xffa7b5c7);
+        unit=new UnitView();unit.setGravity(Gravity.CENTER);unit.setTextSize(Math.max(10,size*.105f));unit.setText(SpeedBands.unit(mph));unit.setTextColor(0xffa7b5c7);
         widget.addView(readout,new LinearLayout.LayoutParams(-1,0,1));widget.addView(unit,new LinearLayout.LayoutParams(-1,-2));
         params=new WindowManager.LayoutParams(dp(size),dp(size*.69f),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
         params.gravity=Gravity.TOP|Gravity.LEFT;
@@ -153,6 +164,12 @@ public final class FloatingSpeedService extends Service implements LocationListe
             }
         });
         wm.addView(widget,params);
+    }
+    private final class UnitView extends TextView {
+        private final SegmentDisplay display=new SegmentDisplay();
+        private final Paint label=new Paint(Paint.ANTI_ALIAS_FLAG);
+        UnitView(){super(FloatingSpeedService.this);}
+        @Override protected void onDraw(Canvas c){label.setTextSize(getTextSize());label.setColor(getCurrentTextColor());label.setTypeface(Typeface.DEFAULT);display.mixed(c,getText().toString(),getWidth()/2f,getHeight()/2f+getTextSize()*.41f,label,getCurrentTextColor());}
     }
     private final class DigitView extends View {
         private final SegmentDisplay display=new SegmentDisplay();
@@ -223,7 +240,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private void place(){Point a=area();params.x=Math.round(positionX*a.x);params.y=Math.round(positionY*a.y);}
     private void rememberPosition(){if(prefs!=null)prefs.edit().putFloat("overlayX",positionX).putFloat("overlayY",positionY).apply();}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);hideAdjustments();if(widget!=null&&!closing){place();try{wm.updateViewLayout(widget,params);}catch(RuntimeException ignored){}}}
-    private void invalidateFix(){lastStamp=fix=0;last=Double.NaN;SpeedWidget.clearFix(this);if(readout!=null){readout.setReading("--",0xffa7b5c7);unit.setTextColor(0xffa7b5c7);}}
+    private void invalidateFix(){lastStamp=fix=0;last=Double.NaN;SpeedWidget.clearFix(this);if(readout!=null){readout.setReading("--",0xffa7b5c7);unit.setTextColor(0xffa7b5c7);}publishSpeedNotice();}
     @Override public void onProviderEnabled(String provider){}
     @Override public void onProviderDisabled(String provider){invalidateFix();}
     @Override public void onStatusChanged(String provider,int status,Bundle extras){}
@@ -239,7 +256,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         lastStamp=fix=stamp;last=s;double kmh=s*3.6;max=Math.max(max,kmh);
         int color=colours?bands.displayColour(kmh,mph):baseColour;
         if(readout!=null){readout.setReading(Long.toString(Math.round(SpeedBands.display(kmh,mph))),color);unit.setTextColor(color);}
-        SpeedWidget.sample(this,kmh,color);
+        SpeedWidget.sample(this,kmh,color);publishSpeedNotice();
         if(alerts&&kmh>limit&&now-lastBeep>3500){lastBeep=now;try{if(tone==null)tone=new ToneGenerator(AudioManager.STREAM_MUSIC,55);tone.startTone(ToneGenerator.TONE_PROP_BEEP,180);}catch(RuntimeException ignored){}}
         if(now-lastSave>10000){lastSave=now;persist();}
     }
