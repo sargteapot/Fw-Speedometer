@@ -81,7 +81,7 @@ public class SpeedWidget extends AppWidgetProvider {
         AppWidgetManager.getInstance(c).updateAppWidget(id,v);
     }
     private static void label(Canvas c,Paint p,String text,float x,float y,float size,int color){
-        p.setStyle(Paint.Style.FILL);p.setColor(color);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(size);p.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));c.drawText(text,x,y,p);
+        p.setStyle(Paint.Style.FILL);p.setColor(color);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(size);p.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));new SegmentDisplay().mixed(c,text,x,y,p,color);
     }
     private static Bitmap art(boolean analogue,boolean mph,int width,int height){
         // Bound the bitmap to avoid binder/launcher memory pressure. The independent rounded
@@ -112,30 +112,11 @@ public class SpeedWidget extends AppWidgetProvider {
                 double a=Math.toRadians(145+250*Math.min(shown,maximum)/maximum);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(5);p.setColor(active);c.drawLine(cx,cy,cx+(float)Math.cos(a)*r*.79f,cy+(float)Math.sin(a)*r*.79f,p);
             }
             p.setStyle(Paint.Style.FILL);p.setColor(0xff58636e);c.drawCircle(cx,cy,8,p);
-            label(c,p,digits,cx,cy+91,enabled?62:52,active);
+            new SegmentDisplay().draw(c,digits,cx,cy+65,137,64,active,2);
         }else{
-            pixelDigits(c,p,digits,w,h,active);
+            new SegmentDisplay().draw(c,digits,w/2f,h/2f,w*.92f,h*.88f,active,Math.max(2,digits.length()));
         }
         return b;
-    }
-    // Original 5×7 pixel glyphs, deliberately square and without antialiasing.
-    private static final int[][] PIXELS={
-        {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},
-        {30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},
-        {14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},
-        {14,17,17,15,1,1,14},{0,0,0,31,0,0,0}
-    };
-    private static void pixelDigits(Canvas c,Paint p,String text,int w,int h,int color){
-        int slots=Math.max(3,text.length()),pixel=Math.max(1,(int)Math.min(w*.90f/(slots*6-1),h*.82f/7));
-        int left=(w-(text.length()*6-1)*pixel)/2,top=(h-7*pixel)/2;
-        p.setAntiAlias(false);p.setStyle(Paint.Style.FILL);p.setColor(color);
-        for(int n=0;n<text.length();n++){
-            char ch=text.charAt(n);int[] rows=PIXELS[ch>='0'&&ch<='9'?ch-'0':10];
-            for(int y=0;y<7;y++)for(int x=0;x<5;x++)if((rows[y]&(1<<(4-x)))!=0){
-                int px=left+(n*6+x)*pixel,py=top+y*pixel;c.drawRect(px,py,px+pixel,py+pixel,p);
-            }
-        }
-        p.setAntiAlias(true);
     }
     public static final class Digital extends SpeedWidget {}
     public static final class Analogue extends SpeedWidget {}
