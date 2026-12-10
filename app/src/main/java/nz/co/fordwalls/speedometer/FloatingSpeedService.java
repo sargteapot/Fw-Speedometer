@@ -65,7 +65,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
             return START_NOT_STICKY;
         }
         if(started){TrackingSwitch.startingFinished(this,true);return START_NOT_STICKY;}
-        if(closing){stopSelf();TrackingSwitch.startingFinished(this,false);return START_NOT_STICKY;}
+        if(closing){stopSelf();if(i!=null&&DEMO.equals(i.getAction())){DemoSession.end();SpeedWidget.setEnabled(this,false);MainActivity.refreshDemo(this);}TrackingSwitch.startingFinished(this,false);return START_NOT_STICKY;}
         if(i!=null&&DEMO.equals(i.getAction())){startDemo(i.getBooleanExtra("floating",false));return START_NOT_STICKY;}
         statusOnly=i!=null&&STATUS_ONLY.equals(i.getAction());
         homeOnly=statusOnly||(i!=null&&HOME_WIDGET.equals(i.getAction()));
@@ -125,7 +125,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         if(readout!=null){readout.setReading(elapsed<0?DemoSession.countdown():SpeedNotice.reading(value,mph),color);unit.setText(elapsed<0?"DEMO IN":"DEMO "+SpeedBands.unit(mph));unit.setTextColor(color);}
         MainActivity.refreshDemo(this);
         if(now-demoWidgetAt>=250){demoWidgetAt=now;SpeedWidget.renderAll(this);}
-        if(now-demoNoticeAt>=1000){demoNoticeAt=now;getSystemService(NotificationManager.class).notify(71,demoNotification());}
+        if(now-demoNoticeAt>=1000){demoNoticeAt=now;try{getSystemService(NotificationManager.class).notify(71,demoNotification());}catch(RuntimeException ignored){}}
         handler.postDelayed(tick,50);
     }
     private float effectiveOpacity(){
