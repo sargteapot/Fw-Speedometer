@@ -19,6 +19,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     static final String CHANNEL="floating_speed";
     static final String HOME_WIDGET="nz.co.fordwalls.speedometer.HOME_WIDGET";
     static final String STATUS_ONLY="nz.co.fordwalls.speedometer.STATUS_ONLY";
+    static final String DEMO="nz.co.fordwalls.speedometer.DEMO";
     private static final String STOP="nz.co.fordwalls.speedometer.STOP_FLOAT",LOCK="nz.co.fordwalls.speedometer.LOCK_FLOAT",UNLOCK="nz.co.fordwalls.speedometer.UNLOCK_FLOAT";
     private final Handler handler=new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -34,7 +35,8 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private double metres,total,averageMetres,seconds,max,last=Double.NaN;
     private long lastStamp=0,fix=0,lastSave=0,lastBeep=0,trackingSinceMs;
     private int baseColour,limit;
-    private boolean colours,alerts,started,closing,touchLocked,homeOnly,statusOnly,mph;
+    private boolean colours,alerts,started,closing,touchLocked,homeOnly,statusOnly,mph,demoOnly;
+    private long demoWidgetAt, demoNoticeAt;
     private long noticeAt;
     private String noticeKey="";
     private float requestedOpacity;
@@ -43,6 +45,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private float positionX,positionY;
     private final Runnable tick=new Runnable(){public void run(){
         if(closing)return;
+        if(demoOnly){demoFrame();return;}
         if(SpeedWidget.paused(FloatingSpeedService.this)){shutdown();return;}
         if((!homeOnly&&!Settings.canDrawOverlays(FloatingSpeedService.this))||(homeOnly&&!SpeedNotice.enabled(FloatingSpeedService.this)&&(!SpeedWidget.enabled||!SpeedWidget.present(FloatingSpeedService.this)))||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){shutdown();return;}
         NotificationManager nm=getSystemService(NotificationManager.class);
@@ -63,6 +66,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         }
         if(started){TrackingSwitch.startingFinished(this,true);return START_NOT_STICKY;}
         if(closing){stopSelf();TrackingSwitch.startingFinished(this,false);return START_NOT_STICKY;}
+        if(i!=null&&DEMO.equals(i.getAction())){startDemo(i.getBooleanExtra("floating",false));return START_NOT_STICKY;}
         statusOnly=i!=null&&STATUS_ONLY.equals(i.getAction());
         homeOnly=statusOnly||(i!=null&&HOME_WIDGET.equals(i.getAction()));
         try{
@@ -89,6 +93,41 @@ public final class FloatingSpeedService extends Service implements LocationListe
         }catch(RuntimeException ex){shutdown();if(homeOnly)TrackingSwitch.startingFinished(this,false);else MainActivity.overlayReady(false);}
         return START_NOT_STICKY;
     }
+    private void startDemo(boolean floating){
+        demoOnly=true;homeOnly=!floating;
+        try{
+            prefs=getSharedPreferences("settings",MODE_PRIVATE);mph=prefs.getBoolean("speedMph",false);
+            vehicleId=prefs.getString("activeVehicle","default");int theme=prefs.getInt(key("theme"),0);
+            baseColour=theme==1?0xff48baff:theme==2?0xffeff3f7:0xffffa51c;
+            colours=prefs.getBoolean(key("colourBands"),true);bands=SpeedBands.decode(prefs.getString(key("bands"),""));
+            touchLocked=prefs.getBoolean("overlayLocked",false);requestedOpacity=Math.max(20,Math.min(100,prefs.getInt("overlayAlpha",85)))/100f;
+            NotificationManager nm=getSystemService(NotificationManager.class);
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Speedometer tracking",NotificationManager.IMPORTANCE_LOW));
+            Notification note=demoNotification();
+            if(Build.VERSION.SDK_INT>=34)startForeground(71,note,android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            else startForeground(71,note);
+            if(!DemoSession.active()||!SpeedNotice.allowed(this)){shutdown();return;}
+            if(floating){if(!Settings.canDrawOverlays(this))throw new SecurityException();wm=(WindowManager)getSystemService(WINDOW_SERVICE);createWidget();}
+            started=true;active=this;TrackingTile.refresh(this);MainActivity.demoReady(floating);handler.post(tick);
+        }catch(RuntimeException e){shutdown();Toast.makeText(this,"Unable to run background demo",Toast.LENGTH_LONG).show();}
+    }
+    private Notification demoNotification(){
+        PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,FloatingSpeedService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        String content=DemoSession.elapsed()<0?"Starts in "+DemoSession.countdown()+" s":SpeedNotice.reading(DemoSession.speed(),mph)+" "+SpeedBands.unit(mph)+" · simulated";
+        return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_speed).setContentTitle("FW Speedometer · DEMO").setContentText(content).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).addAction(new Notification.Action.Builder(null,"Stop demo",stop).build()).build();
+    }
+    private void demoFrame(){
+        if(!DemoSession.active()||!SpeedNotice.allowed(this)||(widget!=null&&!Settings.canDrawOverlays(this))){shutdown();return;}
+        long elapsed=DemoSession.elapsed(),now=SystemClock.elapsedRealtime();
+        if(elapsed>DemoSweep.DURATION+250){shutdown();return;}
+        double value=DemoSession.speed();int color=colours?bands.displayColour(value,mph):baseColour;
+        if(readout!=null){readout.setReading(elapsed<0?DemoSession.countdown():SpeedNotice.reading(value,mph),color);unit.setText(elapsed<0?"DEMO IN":"DEMO "+SpeedBands.unit(mph));unit.setTextColor(color);}
+        MainActivity.refreshDemo(this);
+        if(now-demoWidgetAt>=250){demoWidgetAt=now;SpeedWidget.renderAll(this);}
+        if(now-demoNoticeAt>=1000){demoNoticeAt=now;getSystemService(NotificationManager.class).notify(71,demoNotification());}
+        handler.postDelayed(tick,50);
+    }
     private float effectiveOpacity(){
         if(!touchLocked||Build.VERSION.SDK_INT<31)return requestedOpacity;
         android.hardware.input.InputManager input=getSystemService(android.hardware.input.InputManager.class);
@@ -96,6 +135,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         return Math.min(requestedOpacity,maximum);
     }
     private Notification notification(){
+        if(demoOnly)return demoNotification();
         PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,FloatingSpeedService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent toggle=PendingIntent.getService(this,touchLocked?4:3,new Intent(this,FloatingSpeedService.class).setAction(touchLocked?UNLOCK:LOCK),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
@@ -245,7 +285,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     @Override public void onProviderDisabled(String provider){invalidateFix();}
     @Override public void onStatusChanged(String provider,int status,Bundle extras){}
     @Override public void onLocationChanged(Location l){
-        if(!started||closing||SpeedWidget.paused(this))return;
+        if(demoOnly||!started||closing||SpeedWidget.paused(this))return;
         long now=SystemClock.elapsedRealtime(),stamp=l.getElapsedRealtimeNanos()/1000000;
         if(stamp<trackingSinceMs)return;
         if(now-stamp>5000||stamp>now+1000||!l.hasSpeed()||!l.hasAccuracy()||l.getAccuracy()>40||(l.hasSpeedAccuracy()&&l.getSpeedAccuracyMetersPerSecond()>2.5f)||!Float.isFinite(l.getSpeed())||l.getSpeed()<0){invalidateFix();return;}
@@ -260,10 +300,11 @@ public final class FloatingSpeedService extends Service implements LocationListe
         if(alerts&&kmh>limit&&now-lastBeep>3500){lastBeep=now;try{if(tone==null)tone=new ToneGenerator(AudioManager.STREAM_MUSIC,55);tone.startTone(ToneGenerator.TONE_PROP_BEEP,180);}catch(RuntimeException ignored){}}
         if(now-lastSave>10000){lastSave=now;persist();}
     }
-    private void persist(){if(started&&prefs!=null)prefs.edit().putString(key("trip"),Double.toString(metres)).putString(key("avgDistance"),Double.toString(averageMetres)).putString(key("total"),Double.toString(total)).putString(key("seconds"),Double.toString(seconds)).putString(key("max"),Double.toString(max)).apply();}
+    private void persist(){if(!demoOnly&&started&&prefs!=null)prefs.edit().putString(key("trip"),Double.toString(metres)).putString(key("avgDistance"),Double.toString(averageMetres)).putString(key("total"),Double.toString(total)).putString(key("seconds"),Double.toString(seconds)).putString(key("max"),Double.toString(max)).apply();}
     private void shutdown(){shutdown(false);}
     private void shutdown(boolean keepWidget){
         if(closing)return;closing=true;handler.removeCallbacksAndMessages(null);
+        if(demoOnly){DemoSession.end();SpeedWidget.setEnabled(this,false);MainActivity.refreshDemo(this);}
         if(lm!=null)lm.removeUpdates(this);persist();rememberPosition();hideAdjustments();
         if(widget!=null&&wm!=null){try{wm.removeView(widget);}catch(RuntimeException ignored){}}
         widget=null;if(tone!=null){tone.release();tone=null;}
