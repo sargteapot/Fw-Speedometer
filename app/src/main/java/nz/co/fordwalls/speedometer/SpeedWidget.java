@@ -17,6 +17,9 @@ public class SpeedWidget extends AppWidgetProvider {
     static final String TAP="nz.co.fordwalls.speedometer.WIDGET_TAP";
     private static final HashMap<Integer,Long> taps=new HashMap<>();
     static boolean enabled=false;
+    static boolean paused(Context c){return c.getSharedPreferences("settings",0).getBoolean("trackingPaused",false);}
+    static void setPaused(Context c,boolean value){c.getSharedPreferences("settings",0).edit().putBoolean("trackingPaused",value).apply();}
+    static boolean notificationsAllowed(Context c){NotificationManager nm=c.getSystemService(NotificationManager.class);NotificationChannel channel=nm.getNotificationChannel(FloatingSpeedService.CHANNEL);return nm.areNotificationsEnabled()&&(channel==null||channel.getImportance()!=NotificationManager.IMPORTANCE_NONE);}
     private static double speed=Double.NaN;
     private static int colour=0xffa7b5c7;
     private static long lastDraw;
@@ -25,7 +28,7 @@ public class SpeedWidget extends AppWidgetProvider {
     static boolean present(Context c){return ids(c,Digital.class).length+ids(c,Analogue.class).length>0;}
     static void setEnabled(Context c,boolean value){enabled=value;speed=Double.NaN;taps.clear();lastKey="";renderAll(c);}
     static void sample(Context c,double kmh,int color){
-        if(!enabled)return;
+        if(!enabled||paused(c))return;
         speed=kmh;colour=color;
         String key=(Double.isFinite(kmh)?Long.toString(Math.round(kmh)):"--")+":"+color;
         long now=SystemClock.elapsedRealtime();
@@ -48,7 +51,7 @@ public class SpeedWidget extends AppWidgetProvider {
         long now=SystemClock.elapsedRealtime();Long first=taps.remove(id);
         if(first==null||now-first>650||now-first<0){taps.put(id,now);return;}
         if(enabled){
-            setEnabled(c,false);FloatingSpeedService.stopWidgetSession(c);MainActivity.closeForWidget();
+            setPaused(c,true);setEnabled(c,false);FloatingSpeedService.stopWidgetSession(c);MainActivity.closeForWidget();
             return;
         }
         NotificationManager nm=c.getSystemService(NotificationManager.class);
@@ -57,10 +60,10 @@ public class SpeedWidget extends AppWidgetProvider {
             Toast.makeText(c,"Open FW Speedometer settings and allow precise location and tracking notifications first.",Toast.LENGTH_LONG).show();return;
         }
         if(!c.getSystemService(LocationManager.class).isProviderEnabled(LocationManager.GPS_PROVIDER)){Toast.makeText(c,"Enable GPS first",Toast.LENGTH_LONG).show();return;}
-        setEnabled(c,true);
+        setPaused(c,false);setEnabled(c,true);
         if(FloatingSpeedService.isActive()||MainActivity.isTracking())return;
         try{c.startForegroundService(new Intent(c,FloatingSpeedService.class).setAction(FloatingSpeedService.HOME_WIDGET));}
-        catch(RuntimeException e){setEnabled(c,false);Toast.makeText(c,"Unable to start GPS. Open FW Speedometer and check permissions.",Toast.LENGTH_LONG).show();}
+        catch(RuntimeException e){setPaused(c,true);setEnabled(c,false);Toast.makeText(c,"Unable to start GPS. Open FW Speedometer and check permissions.",Toast.LENGTH_LONG).show();}
     }
     private static void render(Context c,int id,boolean analogue){
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.speed_widget);
@@ -89,7 +92,7 @@ public class SpeedWidget extends AppWidgetProvider {
         Canvas c=new Canvas(b);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         int active=enabled&&Double.isFinite(speed)?colour:0xffa7b5c7;
         double shown=SpeedBands.display(speed,mph);
-        String digits=enabled?(Double.isFinite(shown)?Long.toString(Math.round(shown)):"--"):"OFF";
+        String digits=enabled&&Double.isFinite(shown)?Long.toString(Math.round(shown)):"--";
         if(analogue){
             float scale=Math.min(w,h)/320f;
             c.translate(w/2f,h/2f);c.scale(scale,scale);
@@ -111,15 +114,28 @@ public class SpeedWidget extends AppWidgetProvider {
             p.setStyle(Paint.Style.FILL);p.setColor(0xff58636e);c.drawCircle(cx,cy,8,p);
             label(c,p,digits,cx,cy+91,enabled?62:52,active);
         }else{
-            float font=h*.85f;
-            p.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));p.setTextSize(font);
-            // Keep a three-character baseline to avoid size jumps as the speed changes.
-            float measured=Math.max(p.measureText(digits),p.measureText("000"));
-            if(measured>w*.90f)font*=w*.90f/measured;
-            p.setTextSize(font);Paint.FontMetrics fm=p.getFontMetrics();
-            label(c,p,digits,w/2f,h/2f-(fm.ascent+fm.descent)/2f,font,active);
+            pixelDigits(c,p,digits,w,h,active);
         }
         return b;
+    }
+    // Original 5×7 pixel glyphs, deliberately square and without antialiasing.
+    private static final int[][] PIXELS={
+        {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},
+        {30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},
+        {14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},
+        {14,17,17,15,1,1,14},{0,0,0,31,0,0,0}
+    };
+    private static void pixelDigits(Canvas c,Paint p,String text,int w,int h,int color){
+        int slots=Math.max(3,text.length()),pixel=Math.max(1,(int)Math.min(w*.90f/(slots*6-1),h*.82f/7));
+        int left=(w-(text.length()*6-1)*pixel)/2,top=(h-7*pixel)/2;
+        p.setAntiAlias(false);p.setStyle(Paint.Style.FILL);p.setColor(color);
+        for(int n=0;n<text.length();n++){
+            char ch=text.charAt(n);int[] rows=PIXELS[ch>='0'&&ch<='9'?ch-'0':10];
+            for(int y=0;y<7;y++)for(int x=0;x<5;x++)if((rows[y]&(1<<(4-x)))!=0){
+                int px=left+(n*6+x)*pixel,py=top+y*pixel;c.drawRect(px,py,px+pixel,py+pixel,p);
+            }
+        }
+        p.setAntiAlias(true);
     }
     public static final class Digital extends SpeedWidget {}
     public static final class Analogue extends SpeedWidget {}
