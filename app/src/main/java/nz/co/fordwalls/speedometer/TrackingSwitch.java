@@ -10,7 +10,7 @@ import android.widget.Toast;
 final class TrackingSwitch {
     private static boolean starting;
     static boolean active(Context c){
-        return !SpeedWidget.paused(c)&&(starting||MainActivity.isTracking()||FloatingSpeedService.isActive());
+        return DemoSession.active()||(!SpeedWidget.paused(c)&&(starting||MainActivity.isTracking()||FloatingSpeedService.isActive()));
     }
     static void startingFinished(Context c,boolean success){
         starting=false;
@@ -21,7 +21,9 @@ final class TrackingSwitch {
     }
     static void stop(Context c,boolean closeDashboard){
         starting=false;
+        if(DemoSession.active())DemoSession.end();
         MainActivity.pauseFromNotification(c);
+        MainActivity.refreshDemo(c);
         if(closeDashboard)MainActivity.closeForWidget();
         TrackingTile.refresh(c);
     }
