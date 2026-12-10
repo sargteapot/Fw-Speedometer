@@ -10,6 +10,12 @@ public class SpeedBandsTest {
         try{new SpeedBands(new int[]{0,0},new int[]{1,2});throw new AssertionError("duplicate accepted");}catch(IllegalArgumentException expected){}
         try{new SpeedBands(new int[]{1},new int[]{1});throw new AssertionError("missing zero accepted");}catch(IllegalArgumentException expected){}
         try{SpeedBands.parseColour("#123");throw new AssertionError("bad colour accepted");}catch(IllegalArgumentException expected){}
-        System.out.println("Speed band tests passed");
+        eq(SpeedBands.shown(100,true),62);eq(SpeedBands.canonical(60,true),97);
+        eq(SpeedBands.dialMax(200,true),120);eq(SpeedBands.dialMax(200,false),200);
+        eq(d.displayColour(79,true),0xffffbd28);eq(d.displayColour(100,true),0xffff4646);
+        for(int i=0;i<=186;i++)eq(SpeedBands.shown(SpeedBands.canonical(i,true),true),i);
+        int[] ten={0,10,20,30,40,50,60,70,80,90};int[] colours=new int[10];for(int i=0;i<10;i++)colours[i]=0xff000000|i;
+        eq(SpeedBands.decode(new SpeedBands(ten,colours).encode()).colour(100),0xff000009);
+        System.out.println("Speed band and speed unit tests passed");
     }
 }
