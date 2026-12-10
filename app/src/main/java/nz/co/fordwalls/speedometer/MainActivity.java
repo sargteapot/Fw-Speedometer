@@ -33,7 +33,7 @@ public class MainActivity extends Activity implements LocationListener {
     private boolean handingOff=false;
     private static java.lang.ref.WeakReference<MainActivity> current=new java.lang.ref.WeakReference<>(null);
     static boolean isTracking(){MainActivity a=current.get();return a!=null&&a.running&&!a.handingOff&&!a.isFinishing();}
-    static void closeForWidget(){MainActivity a=current.get();if(a==null||a.isDestroyed()||a.isFinishing())return;if(a.running&&!a.handingOff){a.running=false;a.handler.removeCallbacks(a.tick);if(a.lm!=null)a.lm.removeUpdates(a);a.save();}a.handingOff=true;a.finishAndRemoveTask();}
+    static void closeForWidget(){MainActivity a=current.get();if(a==null||a.isDestroyed()||a.isFinishing())return;if(a.running&&!a.handingOff){a.running=false;a.handler.removeCallbacks(a.tick);a.clearSpeedNotice();if(a.lm!=null)a.lm.removeUpdates(a);a.save();}a.handingOff=true;a.finishAndRemoveTask();}
     private static java.lang.ref.WeakReference<MainActivity> pendingOverlay=new java.lang.ref.WeakReference<>(null);
     private boolean performance=false;
     private final PerformanceRun run=new PerformanceRun();
@@ -44,7 +44,8 @@ public class MainActivity extends Activity implements LocationListener {
     private JSONArray vehicles=new JSONArray();
     private int mode, theme, range, limit;
     private boolean awake, night, locked, alerts, autoUpdate, running, checking, colourBands;
-    private long trackingSinceMs;
+    private long trackingSinceMs,noticeAt;
+    private String noticeKey="";
     private SpeedBands bands=SpeedBands.defaults();
     private double speed=Double.NaN, max=0, metres=0, averageMetres=0, validSeconds=0, prevSpeed=Double.NaN;
     private long tripResetMs,avgResetMs,maxResetMs;
@@ -56,7 +57,7 @@ public class MainActivity extends Activity implements LocationListener {
     private final Runnable tick=new Runnable(){public void run(){
         if(!running)return;
         if(fixMs>0 && SystemClock.elapsedRealtime()-fixMs>STALE){invalidateFix("GPS signal lost");}
-        dash.invalidate();
+        dash.invalidate();publishSpeedNotice();
         handler.postDelayed(this,250);
     }};
     @Override public void onCreate(Bundle state){
@@ -165,16 +166,30 @@ public class MainActivity extends Activity implements LocationListener {
             save();dash.invalidate();
         }).show();
     }
+    static void pauseFromNotification(Context c){
+        MainActivity a=current.get();
+        if(a!=null&&a.running&&!a.handingOff&&!a.isDestroyed())a.pauseTracking();
+        else{SpeedWidget.setPaused(c,true);SpeedWidget.setEnabled(c,false);FloatingSpeedService.stopWidgetSession(c);c.stopService(new Intent(c,FloatingSpeedService.class));SpeedNotice.clear(c);}
+    }
+    private void publishSpeedNotice(){
+        if(!running||handingOff||SpeedWidget.paused(this)||!SpeedNotice.enabled(this)||!SpeedNotice.allowed(this))return;
+        String key=SpeedNotice.reading(speed,mph)+speedUnit();long now=SystemClock.elapsedRealtime();
+        if(key.equals(noticeKey)||(Double.isFinite(speed)&&now-noticeAt<1000))return;
+        noticeKey=key;noticeAt=now;SpeedNotice.showDashboard(this,speed,mph);
+    }
+    private void clearSpeedNotice(){noticeKey="";noticeAt=0;SpeedNotice.clear(this);}
+    private void pauseTracking(){
+        SpeedWidget.setPaused(this,true);running=false;handler.removeCallbacks(tick);
+        if(lm!=null)lm.removeUpdates(this);if(tone!=null){tone.release();tone=null;}
+        save();invalidateFix("Tracking paused · double tap to resume");clearSpeedNotice();
+        SpeedWidget.setEnabled(this,false);FloatingSpeedService.stopWidgetSession(this);stopService(new Intent(this,FloatingSpeedService.class));
+        applyScreen();refreshControls();
+    }
     private void toggleTracking(){
         if(locked||performance||handingOff)return;
         boolean paused=SpeedWidget.paused(this);
         if(!paused){
-            SpeedWidget.setPaused(this,true);running=false;handler.removeCallbacks(tick);
-            if(lm!=null)lm.removeUpdates(this);
-            if(tone!=null){tone.release();tone=null;}
-            save();invalidateFix("Tracking paused · double tap to resume");
-            SpeedWidget.setEnabled(this,false);FloatingSpeedService.stopWidgetSession(this);
-            stopService(new Intent(this,FloatingSpeedService.class));
+            pauseTracking();
         }else{
             if(!precise()){requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},PERMISSION);return;}
             SpeedWidget.setPaused(this,false);
@@ -191,17 +206,17 @@ public class MainActivity extends Activity implements LocationListener {
             FloatingSpeedService.stopForActivity();stopService(new Intent(this,FloatingSpeedService.class));
             handingOff=false;loadVehicles();refreshControls();
         }
-        running=!SpeedWidget.paused(this);handler.removeCallbacks(tick);
+        clearSpeedNotice();running=!SpeedWidget.paused(this);handler.removeCallbacks(tick);
         if(running){startGPS();handler.post(tick);}else{if(lm!=null)lm.removeUpdates(this);invalidateFix("Tracking paused · double tap to resume");}
         applyScreen();refreshControls();
     }
     @Override protected void onPause(){
-        running=false;handler.removeCallbacks(tick);if(lm!=null)lm.removeUpdates(this);invalidateFix("GPS paused");
+        running=false;handler.removeCallbacks(tick);if(lm!=null)lm.removeUpdates(this);clearSpeedNotice();invalidateFix("GPS paused");
         if(!handingOff){
             save();
-            if(SpeedWidget.enabled&&!SpeedWidget.paused(this)&&!isFinishing()){
+            if(!SpeedWidget.paused(this)&&!isFinishing()&&precise()&&SpeedNotice.allowed(this)&&(SpeedWidget.enabled||SpeedNotice.enabled(this))){
                 handingOff=true;
-                try{startForegroundService(new Intent(this,FloatingSpeedService.class).setAction(FloatingSpeedService.HOME_WIDGET));}
+                try{startForegroundService(new Intent(this,FloatingSpeedService.class).setAction(SpeedWidget.enabled?FloatingSpeedService.HOME_WIDGET:FloatingSpeedService.STATUS_ONLY));}
                 catch(RuntimeException e){handingOff=false;SpeedWidget.setEnabled(this,false);}
             }else if(isFinishing()&&SpeedWidget.enabled)SpeedWidget.setEnabled(this,false);
         }
@@ -220,7 +235,7 @@ public class MainActivity extends Activity implements LocationListener {
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,500,0,this,Looper.getMainLooper());
         }catch(SecurityException|IllegalArgumentException e){invalidateFix("GPS unavailable");}
     }
-    private void invalidateFix(String status){if(run.active()){run.invalidate(status);if(runBtn!=null)refreshControls();}speed=Double.NaN;prevSpeed=Double.NaN;prevMs=0;fixMs=0;accuracy=Float.NaN;altitude=Double.NaN;bearing=Float.NaN;gps=status;SpeedWidget.clearFix(this);if(dash!=null)dash.invalidate();}
+    private void invalidateFix(String status){if(run.active()){run.invalidate(status);if(runBtn!=null)refreshControls();}speed=Double.NaN;prevSpeed=Double.NaN;prevMs=0;fixMs=0;accuracy=Float.NaN;altitude=Double.NaN;bearing=Float.NaN;gps=status;SpeedWidget.clearFix(this);if(dash!=null)dash.invalidate();if(running&&!handingOff)publishSpeedNotice();}
     @Override public void onProviderEnabled(String provider){if(running)startGPS();}
     @Override public void onProviderDisabled(String provider){invalidateFix("GPS disabled");}
     @Override public void onStatusChanged(String provider,int status,Bundle extras){}
@@ -249,7 +264,7 @@ public class MainActivity extends Activity implements LocationListener {
             lastBeep=now;try{if(tone==null)tone=new ToneGenerator(AudioManager.STREAM_MUSIC,55);tone.startTone(ToneGenerator.TONE_PROP_BEEP,180);}catch(RuntimeException ignored){}
         }
         if(now-lastSave>10000){lastSave=now;save();}
-        SpeedWidget.sample(this,speed,speedColour());dash.invalidate();
+        SpeedWidget.sample(this,speed,speedColour());publishSpeedNotice();dash.invalidate();
     }
     private void save(){
         saveVehicle();
@@ -288,7 +303,7 @@ public class MainActivity extends Activity implements LocationListener {
                 new AlertDialog.Builder(this).setTitle("Enable floating notifications").setMessage("The overlay requires a visible notification so you can always unlock or stop it. Enable notifications, then start the overlay again.").setNegativeButton("Cancel",null).setPositiveButton("Settings",(a,b)->startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()))).show();return;
             }
             if(!lm.isProviderEnabled(LocationManager.GPS_PROVIDER)){Toast.makeText(this,"Enable GPS first",Toast.LENGTH_LONG).show();return;}
-            save();running=false;handler.removeCallbacks(tick);lm.removeUpdates(this);invalidateFix("Handing over GPS");handingOff=true;pendingOverlay=new java.lang.ref.WeakReference<>(this);refreshControls();
+            save();running=false;handler.removeCallbacks(tick);clearSpeedNotice();lm.removeUpdates(this);invalidateFix("Handing over GPS");handingOff=true;pendingOverlay=new java.lang.ref.WeakReference<>(this);refreshControls();
             try{startForegroundService(new Intent(this,FloatingSpeedService.class));}
             catch(RuntimeException ex){overlayReady(false);}
         }).show();
@@ -399,6 +414,8 @@ public class MainActivity extends Activity implements LocationListener {
             }
         });
         LinearLayout tracking=settingSection(body,"Tracking & widgets","Double tap the speed display or either home widget to start or stop GPS. Paused tracking stays off when the app is reopened.");
+        Switch notice=settingSwitch(tracking,"Live speed notification",SpeedNotice.enabled(this));
+        addLabel(tracking,"Show speed in the status bar where Android supports it. Keeps GPS tracking while you use other apps, until you pause. Allow notifications in Android settings.");
         settingButton(tracking,"Reset trip distance").setOnClickListener(v->resetStatistic(0));
         settingButton(tracking,"Reset maximum speed").setOnClickListener(v->resetStatistic(1));
         settingButton(tracking,"Reset average speed").setOnClickListener(v->resetStatistic(2));
@@ -411,8 +428,9 @@ public class MainActivity extends Activity implements LocationListener {
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             boolean imperial=units.getSelectedItemPosition()==1;int value;try{int entered=Integer.parseInt(warning.getText().toString());value=entered==SpeedBands.shown(canonicalWarning[0],imperial)?canonicalWarning[0]:SpeedBands.canonical(entered,imperial);}catch(Exception e){value=0;}
             if(value<10||value>300){warning.setError("Enter "+SpeedBands.shown(10,imperial)+" to "+SpeedBands.shown(300,imperial)+" "+SpeedBands.unit(imperial));return;}
+            prefs.edit().putBoolean("speedNotification",notice.isChecked()).apply();clearSpeedNotice();
             mph=imperial;limit=value;theme=colours.getSelectedItemPosition();range=rr[ranges.getSelectedItemPosition()];
-            awake=keep.isChecked();night=dim.isChecked();alerts=beep.isChecked();autoUpdate=update.isChecked();colourBands=visual.isChecked();bands=draft[0];save();applyScreen();refreshControls();SpeedWidget.sample(this,speed,speedColour());SpeedWidget.renderAll(this);dialog.dismiss();
+            awake=keep.isChecked();night=dim.isChecked();alerts=beep.isChecked();autoUpdate=update.isChecked();colourBands=visual.isChecked();bands=draft[0];save();applyScreen();refreshControls();SpeedWidget.sample(this,speed,speedColour());SpeedWidget.renderAll(this);publishSpeedNotice();dialog.dismiss();
         }));dialog.show();
     }
     private void editBands(SpeedBands[] draft,CheckBox enabled,boolean imperial,Runnable applied){
