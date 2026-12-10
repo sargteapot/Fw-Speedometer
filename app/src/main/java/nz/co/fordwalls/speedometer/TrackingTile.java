@@ -15,9 +15,10 @@ public final class TrackingTile extends TileService {
         boolean on=TrackingSwitch.active(this);
         t.setState(on?Tile.STATE_ACTIVE:Tile.STATE_INACTIVE);
         t.setLabel("FW Speedometer");
-        if(Build.VERSION.SDK_INT>=29)t.setSubtitle(on?"Tracking":"Paused");
+        if(Build.VERSION.SDK_INT>=29)t.setSubtitle(DemoSession.active()?"Demo":on?"Tracking":"Paused");
         t.updateTile();
     }
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
     @Override public void onClick(){
         super.onClick();
         if(TrackingSwitch.active(this)){TrackingSwitch.stop(this,false);update();return;}
