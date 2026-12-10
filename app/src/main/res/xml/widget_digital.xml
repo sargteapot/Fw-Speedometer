@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" android:minWidth="120dp" android:minHeight="70dp" android:minResizeWidth="70dp" android:minResizeHeight="50dp" android:targetCellWidth="2" android:targetCellHeight="1" android:updatePeriodMillis="0" android:initialLayout="@layout/speed_widget" android:previewImage="@mipmap/fw_speedo" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>
