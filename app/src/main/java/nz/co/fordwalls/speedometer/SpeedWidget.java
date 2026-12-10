@@ -64,8 +64,14 @@ public class SpeedWidget extends AppWidgetProvider {
     }
     private static void render(Context c,int id,boolean analogue){
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.speed_widget);
-        v.setImageViewBitmap(R.id.widget_image,art(analogue));
-        v.setContentDescription(R.id.widget_image,(analogue?"Analogue":"Digital")+" speedometer, "+(!enabled?"off":Double.isFinite(speed)?Math.round(speed)+" kilometres per hour":"acquiring GPS")+". Double tap to toggle.");
+        Bundle size=AppWidgetManager.getInstance(c).getAppWidgetOptions(id);
+        boolean mph=c.getSharedPreferences("settings",0).getBoolean("speedMph",false);
+        int minW=size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,140),maxW=size.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH,minW);
+        int minH=size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,analogue?140:70),maxH=size.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,minH);
+        boolean landscape=c.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int width=Math.max(1,landscape?maxW:minW),height=Math.max(1,landscape?minH:maxH);
+        v.setImageViewBitmap(R.id.widget_image,art(analogue,mph,width,height));
+        v.setContentDescription(R.id.widget_image,(analogue?"Analogue":"Digital")+" speedometer, "+(!enabled?"off":Double.isFinite(speed)?Math.round(SpeedBands.display(speed,mph))+" "+(mph?"miles per hour":"kilometres per hour"):"acquiring GPS")+". Double tap to toggle.");
         Class<?> target=analogue?Analogue.class:Digital.class;
         Intent tap=new Intent(c,target).setAction(TAP).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id).addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
         v.setOnClickPendingIntent(R.id.widget_image,PendingIntent.getBroadcast(c,id,tap,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));
@@ -74,34 +80,44 @@ public class SpeedWidget extends AppWidgetProvider {
     private static void label(Canvas c,Paint p,String text,float x,float y,float size,int color){
         p.setStyle(Paint.Style.FILL);p.setColor(color);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(size);p.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));c.drawText(text,x,y,p);
     }
-    private static Bitmap art(boolean analogue){
-        int w=320,h=analogue?320:180;
+    private static Bitmap art(boolean analogue,boolean mph,int width,int height){
+        // Bound the bitmap to avoid binder/launcher memory pressure. The independent rounded
+        // background always fills the host cell, even if the host reports inaccurate dimensions.
+        float factor=360f/Math.max(width,height);
+        int w=Math.max(24,Math.round(width*factor)),h=Math.max(24,Math.round(height*factor));
         Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
         Canvas c=new Canvas(b);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(0xff10171d);c.drawRoundRect(3,3,w-3,h-3,32,32,p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);p.setColor(0xff34414c);c.drawRoundRect(4,4,w-4,h-4,32,32,p);p.setStyle(Paint.Style.FILL);
         int active=enabled&&Double.isFinite(speed)?colour:0xffa7b5c7;
-        String digits=Double.isFinite(speed)?Long.toString(Math.round(speed)):"--";
+        double shown=SpeedBands.display(speed,mph);
+        String digits=enabled?(Double.isFinite(shown)?Long.toString(Math.round(shown)):"--"):"OFF";
         if(analogue){
-            float cx=160,cy=147,r=123;
+            float scale=Math.min(w,h)/320f;
+            c.translate(w/2f,h/2f);c.scale(scale,scale);
+            float cx=0,cy=-3,r=151;
+            int maximum=mph?120:200;
             p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(5);p.setColor(0xff46535e);
             c.drawArc(cx-r,cy-r,cx+r,cy+r,145,250,false,p);
-            if(enabled&&Double.isFinite(speed)){p.setColor(active);c.drawArc(cx-r,cy-r,cx+r,cy+r,145,(float)(250*Math.min(speed,200)/200),false,p);}
-            for(int n=0;n<=200;n+=10){
-                double a=Math.toRadians(145+250*n/200.0);float x=(float)Math.cos(a),y=(float)Math.sin(a);
-                p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(n%20==0?3:1.5f);p.setColor(0xffa7b5c7);c.drawLine(cx+x*r*.86f,cy+y*r*.86f,cx+x*r*.95f,cy+y*r*.95f,p);
-                if(n%20==0)label(c,p,Integer.toString(n),cx+x*r*.72f,cy+y*r*.72f+6,18,0xffe3eaf0);
+            if(enabled&&Double.isFinite(shown)){p.setColor(active);c.drawArc(cx-r,cy-r,cx+r,cy+r,145,(float)(250*Math.min(shown,maximum)/maximum),false,p);}
+            int step=mph?5:10;
+            for(int n=0;n<=maximum;n+=step){
+                double a=Math.toRadians(145+250*n/(double)maximum);float x=(float)Math.cos(a),y=(float)Math.sin(a);
+                boolean major=n%(step*2)==0;
+                p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(major?3:1.5f);p.setColor(0xffa7b5c7);c.drawLine(cx+x*r*.86f,cy+y*r*.86f,cx+x*r*.95f,cy+y*r*.95f,p);
+                if(major)label(c,p,Integer.toString(n),cx+x*r*.73f,cy+y*r*.73f+7,20,0xffe3eaf0);
             }
-            if(enabled&&Double.isFinite(speed)){
-                double a=Math.toRadians(145+250*Math.min(speed,200)/200);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(5);p.setColor(active);c.drawLine(cx,cy,cx+(float)Math.cos(a)*r*.79f,cy+(float)Math.sin(a)*r*.79f,p);
+            if(enabled&&Double.isFinite(shown)){
+                double a=Math.toRadians(145+250*Math.min(shown,maximum)/maximum);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(5);p.setColor(active);c.drawLine(cx,cy,cx+(float)Math.cos(a)*r*.79f,cy+(float)Math.sin(a)*r*.79f,p);
             }
             p.setStyle(Paint.Style.FILL);p.setColor(0xff58636e);c.drawCircle(cx,cy,8,p);
-            label(c,p,enabled?digits:"OFF",cx,cy+71,enabled?48:35,active);
-            label(c,p,"km/h",cx,cy+95,18,active);
-            label(c,p,enabled?"Double tap to stop":"Double tap to start",cx,302,14,0xff8998a5);
+            label(c,p,digits,cx,cy+91,enabled?62:52,active);
         }else{
-            label(c,p,enabled?digits:"OFF",160,112,enabled?96:60,active);
-            label(c,p,"km/h",160,142,22,active);
-            label(c,p,enabled?"Double tap to stop":"Double tap to start",160,166,14,0xff8998a5);
+            float font=h*.85f;
+            p.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));p.setTextSize(font);
+            // Keep a three-character baseline to avoid size jumps as the speed changes.
+            float measured=Math.max(p.measureText(digits),p.measureText("000"));
+            if(measured>w*.90f)font*=w*.90f/measured;
+            p.setTextSize(font);Paint.FontMetrics fm=p.getFontMetrics();
+            label(c,p,digits,w/2f,h/2f-(fm.ascent+fm.descent)/2f,font,active);
         }
         return b;
     }
