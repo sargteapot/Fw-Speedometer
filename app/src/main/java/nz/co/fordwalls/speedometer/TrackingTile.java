@@ -8,7 +8,7 @@ import android.service.quicksettings.TileService;
 
 /** A system Quick Settings switch remains available when the live notification is gone. */
 public final class TrackingTile extends TileService {
-    static void refresh(Context c){TileService.requestListeningState(c,new ComponentName(c,TrackingTile.class));}
+    static void refresh(Context c){try{TileService.requestListeningState(c,new ComponentName(c,TrackingTile.class));}catch(RuntimeException ignored){}}
     @Override public void onStartListening(){super.onStartListening();update();}
     private void update(){
         Tile t=getQsTile();if(t==null)return;
