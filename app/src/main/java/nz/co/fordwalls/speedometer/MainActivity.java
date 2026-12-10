@@ -478,7 +478,7 @@ public class MainActivity extends Activity implements LocationListener {
         private int statisticAt(float x,float y){
             if(performance||minimalMode()||locked)return -1;
             float w=getWidth(),h=getHeight();if(w<=0||h<=0||x<0||x>=w)return -1;
-            if(w>h*1.15f){if(x<w*.72f)return -1;int row=(int)Math.floor((y-h*.07f)/(h*.135f));return row>=3&&row<=5?row-3:-1;}
+            if(w>h*1.15f){if(x<w*.72f)return -1;int row=(int)Math.floor((y-h*.07f)/(h*.115f));return row>=3&&row<=5?row-3:-1;}
             if(y<h*.80f||y>=h*.905f)return -1;
             return Math.min(2,(int)(x/(w/3)));
         }
@@ -600,31 +600,32 @@ public class MainActivity extends Activity implements LocationListener {
                 text(c,speedUnit(),w/2,top+digitHeight+gap+unitSize*.82f,unitSize,active,true);
                 return;
             }
-            text(c,vehicleName+"  ·  "+distanceText(totalMetres,miles)+" total",w/2,h*.032f,fs*.58f,0xffc0cbd6,true);
-            float mainX=wide?w*.36f:w/2,mainY=wide?h*.49f:h*.48f;
+            text(c,vehicleName,w/2,h*.032f,fs*.65f,0xffc0cbd6,true);
+            float mainX=wide?w*.36f:w/2,mainY=wide?h*.49f:h*.52f;
             if(!wide){
                 float top=h*.045f,th=h*.105f;
                 tile(c,"TIME",new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date()),0,top,w/3,th,fs);
                 tile(c,"HEADING",Float.isFinite(bearing)?num(bearing)+"°":"—",w/3,top,w/3,th,fs);
                 tile(c,"ALTITUDE",num(altitude)+(Double.isFinite(altitude)?" m":""),w*2/3,top,w/3,th,fs);
+                tile(c,"TOTAL DISTANCE",distanceText(totalMetres,miles),w*.12f,h*.151f,w*.76f,h*.091f,fs*1.16f);
                 tile(c,"TRIP ↻",distanceText(metres,miles),0,h*.80f,w/3,th,fs);
                 tile(c,"MAX ↻",num(displaySpeed(max)),w/3,h*.80f,w/3,th,fs);
                 tile(c,"AVG ↻",validSeconds>0?num(displaySpeed(averageMetres/validSeconds*3.6)):"—",w*2/3,h*.80f,w/3,th,fs);
             }else{
-                float x=w*.72f,tw=w*.28f,th=h*.135f;
-                String[] labels={"TIME","HEADING","ALTITUDE","TRIP ↻","MAX ↻","AVG ↻"};
-                String[] values={new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date()),Float.isFinite(bearing)?num(bearing)+"°":"—",num(altitude),distanceText(metres,miles),num(displaySpeed(max)),validSeconds>0?num(displaySpeed(averageMetres/validSeconds*3.6)):"—"};
+                float x=w*.72f,tw=w*.28f,th=h*.115f;
+                String[] labels={"TIME","HEADING","ALTITUDE","TRIP ↻","MAX ↻","AVG ↻","TOTAL DISTANCE"};
+                String[] values={new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date()),Float.isFinite(bearing)?num(bearing)+"°":"—",num(altitude),distanceText(metres,miles),num(displaySpeed(max)),validSeconds>0?num(displaySpeed(averageMetres/validSeconds*3.6)):"—",distanceText(totalMetres,miles)};
                 for(int i=0;i<labels.length;i++)tile(c,labels[i],values[i],x,h*.07f+i*th,tw,th,fs);
             }
             if(mode==0){
-                float boxW=wide?w*.65f:w*.93f,boxH=wide?h*.76f:h*.55f;
+                float boxW=wide?w*.65f:w*.93f,boxH=wide?h*.76f:h*.51f;
                 RectF r=new RectF(mainX-boxW/2,mainY-boxH/2,mainX+boxW/2,mainY+boxH/2);
                 panel(c,r,Math.min(dp(32),r.height()*.22f),0xff222c35);
                 text(c,"GPS SPEED",mainX,r.top+boxH*.13f,fs*.63f,0xffaebac6,true);
                 segments(c,digits,mainX,mainY,boxW*.91f,boxH*.72f,active);
                 text(c,speedUnit(),mainX,r.bottom-boxH*.055f,fs*.82f,active,true);
             }else{
-                float r=Math.min(w*(wide?.345f:.478f),h*(wide?.445f:.315f));
+                float r=Math.min(w*(wide?.345f:.478f),h*(wide?.445f:.27f));
                 dial(c,mainX,mainY,r,fs,active,digits);
             }
             String status=gps+(Float.isFinite(accuracy)?" · ±"+num(accuracy)+" m position":"")+(alerts?" · limit "+SpeedBands.shown(limit,mph)+" "+speedUnit():"");
