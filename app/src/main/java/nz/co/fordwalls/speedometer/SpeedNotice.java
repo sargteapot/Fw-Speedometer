@@ -52,7 +52,7 @@ final class SpeedNotice {
     static void clear(Context c){c.getSystemService(NotificationManager.class).cancel(FOREGROUND_ID);}
     public static final class PauseReceiver extends BroadcastReceiver{
         @Override public void onReceive(Context c,Intent i){
-            if(STOP.equals(i.getAction()))MainActivity.pauseFromNotification(c);
+            if(STOP.equals(i.getAction()))TrackingSwitch.stop(c,false);
         }
     }
 }
