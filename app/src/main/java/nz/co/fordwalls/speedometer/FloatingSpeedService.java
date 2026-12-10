@@ -62,7 +62,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
             return START_NOT_STICKY;
         }
         if(started){TrackingSwitch.startingFinished(this,true);return START_NOT_STICKY;}
-        if(closing){stopSelf();return START_NOT_STICKY;}
+        if(closing){stopSelf();TrackingSwitch.startingFinished(this,false);return START_NOT_STICKY;}
         statusOnly=i!=null&&STATUS_ONLY.equals(i.getAction());
         homeOnly=statusOnly||(i!=null&&HOME_WIDGET.equals(i.getAction()));
         try{
@@ -79,8 +79,8 @@ public final class FloatingSpeedService extends Service implements LocationListe
             requestedOpacity=Math.max(20,Math.min(100,prefs.getInt("overlayAlpha",85)))/100f;
             Notification note=notification();
             if(Build.VERSION.SDK_INT>=29)startForeground(71,note,android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);else startForeground(71,note);
-            if(SpeedWidget.paused(this)){shutdown();return START_NOT_STICKY;}
-            if(homeOnly&&(MainActivity.isTracking()||(!SpeedWidget.enabled&&!SpeedNotice.enabled(this)))){shutdown(MainActivity.isTracking());return START_NOT_STICKY;}
+            if(SpeedWidget.paused(this)){shutdown();TrackingSwitch.startingFinished(this,false);return START_NOT_STICKY;}
+            if(homeOnly&&(MainActivity.isTracking()||(!SpeedWidget.enabled&&!SpeedNotice.enabled(this)))){shutdown(MainActivity.isTracking());TrackingSwitch.startingFinished(this,MainActivity.isTracking());return START_NOT_STICKY;}
             if(!homeOnly){wm=(WindowManager)getSystemService(WINDOW_SERVICE);createWidget();}
             lm=(LocationManager)getSystemService(LOCATION_SERVICE);
             if(!lm.isProviderEnabled(LocationManager.GPS_PROVIDER))throw new IllegalStateException("GPS disabled");
