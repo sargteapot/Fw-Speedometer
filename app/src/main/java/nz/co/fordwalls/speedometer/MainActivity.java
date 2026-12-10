@@ -571,7 +571,7 @@ public class MainActivity extends Activity implements LocationListener {
         void tile(Canvas c,String label,String value,float x,float y,float w,float h,float fs){
             float gap=dp(4);RectF r=new RectF(x+gap,y+gap,x+w-gap,y+h-gap);if(r.width()<=0||r.height()<=0)return;
             panel(c,r,Math.min(dp(22),r.height()*.40f),0xff222c35);
-            float labelSize=Math.min(fs*.59f,h*.22f),valSize=Math.min(fs,h*.37f);
+            float labelSize=Math.min(fs*.59f,h*.22f),valSize=Math.min(fs*1.24f,h*.44f);
             text(c,label,x+w/2,y+h*.33f,labelSize,0xffaebac6,false);
             p.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));p.setTextSize(valSize);float measured=segmentDisplay.measure(value,p,valSize*.82f);
             if(measured>w-gap*4)valSize*=Math.max(.25f,(w-gap*4)/measured);
@@ -595,7 +595,7 @@ public class MainActivity extends Activity implements LocationListener {
             for(int v=0;v<=range;v+=5){
                 double a=Math.toRadians(start+sweep*v/range);float cs=(float)Math.cos(a),sn=(float)Math.sin(a);int level=DialTicks.size(v,range,prefs.getBoolean("offsetTicks",false));boolean major=level==3;float inner=r*(major?.79f:level==2?.84f:.88f);
                 line(c,cx+inner*cs,cy+inner*sn,cx+r*.90f*cs,cy+r*.90f*sn,major?0xffe1e7ed:level==2?0xffa7b5c7:0xff62717e,major?dp(2.5f):level==2?dp(1.7f):dp(1));
-                if(major){float labelSize=Math.min(fs*1.25f,r*.155f);text(c,Integer.toString(v),cx+r*.69f*cs,cy+r*.69f*sn+labelSize*.34f,labelSize,0xffe3eaf0,true);}
+                if(major){float labelSize=Math.min(fs*1.25f,r*.155f);text(c,Integer.toString(v),cx+r*.62f*cs,cy+r*.62f*sn+labelSize*.34f,labelSize,0xffe3eaf0,true);}
             }
             if(Double.isFinite(speed)){
                 double a=Math.toRadians(start+sweep*Math.min(speed,range)/range);
@@ -606,7 +606,7 @@ public class MainActivity extends Activity implements LocationListener {
             p.setColor(0xff37434d);c.drawCircle(cx,cy,r*.064f,p);p.setColor(0xff1c252d);c.drawCircle(cx,cy,r*.035f,p);
             // Keep the lower readout away from the zero/full-scale labels and needle.
             segments(c,digits,cx,cy+r*.55f,r*.87f,r*.53f,active);
-            text(c,speedUnit(),cx,cy+r*.91f,Math.min(fs*.76f,r*.105f),active,true);
+            text(c,speedUnit(),cx,cy+r*.91f,Math.min(fs*.98f,r*.13f),active,true);
         }
         void drawPerformance(Canvas c,float w,float h,float fs,int active,String digits){
             boolean wide=w>h*1.15f;float label=Math.min(w,h)*.045f;
@@ -672,7 +672,7 @@ public class MainActivity extends Activity implements LocationListener {
                 panel(c,r,Math.min(dp(32),r.height()*.22f),0xff222c35);
                 text(c,"GPS SPEED",mainX,r.top+boxH*.13f,fs*.63f,0xffaebac6,true);
                 segments(c,digits,mainX,mainY,boxW*.91f,boxH*.72f,active);
-                text(c,speedUnit(),mainX,r.bottom-boxH*.055f,fs*.82f,active,true);
+                text(c,speedUnit(),mainX,r.bottom-boxH*.055f,fs*1.12f,active,true);
             }else{
                 float r=Math.min(w*(wide?.345f:.478f),h*(wide?.445f:.27f));
                 dial(c,mainX,mainY,r,fs,active,digits);
