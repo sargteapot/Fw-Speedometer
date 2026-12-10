@@ -113,9 +113,10 @@ public class MainActivity extends Activity implements LocationListener {
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private Button button(String s){Button b=new Button(this); b.setText(s);b.setTextSize(12);return b;}
     private int accent(){return theme==1?0xff48baff:theme==2?0xffeff3f7:0xffffa51c;}
+    private double displayedKmh(){return DemoSession.active()?DemoSession.speed():speed;}
     private int speedColour(){
-        if(!Double.isFinite(speed))return 0xffa7b5c7;
-        return colourBands?bands.displayColour(speed,mph):accent();
+        double value=displayedKmh();if(!Double.isFinite(value))return 0xffa7b5c7;
+        return colourBands?bands.displayColour(value,mph):accent();
     }
     private double displaySpeed(double kmh){return SpeedBands.display(kmh,mph);}
     private String speedUnit(){return SpeedBands.unit(mph);}
@@ -126,7 +127,7 @@ public class MainActivity extends Activity implements LocationListener {
         controls.setVisibility(minimalMode()?View.GONE:View.VISIBLE);
         modeBtn.setText(mode==0?"DIGITAL":mode==1?"ANALOGUE":mode==2?"MIN\nDIGITAL":"MIN\nANALOGUE");
         lockBtn.setText(locked?"HOLD TO UNLOCK":"LOCK");
-        modeBtn.setEnabled(!locked); settingsBtn.setEnabled(!locked);vehicleBtn.setEnabled(!locked);performanceBtn.setEnabled(!locked);runBtn.setEnabled(!locked&&!SpeedWidget.paused(this));floatBtn.setEnabled(!locked&&!handingOff&&!SpeedWidget.paused(this));
+        modeBtn.setEnabled(!locked); settingsBtn.setEnabled(!locked&&!DemoSession.active());vehicleBtn.setEnabled(!locked&&!DemoSession.active());performanceBtn.setEnabled(!locked&&!DemoSession.active());runBtn.setEnabled(!locked&&!SpeedWidget.paused(this));floatBtn.setEnabled(!locked&&!handingOff&&!SpeedWidget.paused(this));
         floatBtn.setVisibility(performance?View.GONE:View.VISIBLE);modeBtn.setVisibility(performance?View.GONE:View.VISIBLE);vehicleBtn.setVisibility(performance?View.GONE:View.VISIBLE);settingsBtn.setVisibility(performance?View.GONE:View.VISIBLE);
         runBtn.setVisibility(performance?View.VISIBLE:View.GONE);performanceBtn.setText(performance?"BACK":"TESTS");runBtn.setText(run.active()?"STOP":"ARM");
         for(Button b:new Button[]{modeBtn,lockBtn,settingsBtn,vehicleBtn,performanceBtn,runBtn,floatBtn}){
@@ -158,7 +159,7 @@ public class MainActivity extends Activity implements LocationListener {
     private void cycle(){cycle(1);}
     private void cycle(int direction){if(locked||performance)return;mode=StatWindow.nextMode(mode,direction);save();refreshControls();}
     private void resetStatistic(int stat){
-        if(locked||performance)return;
+        if(locked||performance||DemoSession.active())return;
         String name=stat==0?"trip distance":stat==1?"maximum speed":"average speed";
         new AlertDialog.Builder(this).setTitle("Reset "+name+"?").setMessage("Only "+name+" for "+vehicleName+" will reset. Your other statistics and total distance stay unchanged.").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,w)->{
             long now=SystemClock.elapsedRealtime();
@@ -186,6 +187,7 @@ public class MainActivity extends Activity implements LocationListener {
         applyScreen();refreshControls();
     }
     private void toggleTracking(){
+        if(DemoSession.active()){TrackingSwitch.stop(this,false);return;}
         if(locked||performance||handingOff)return;
         boolean paused=SpeedWidget.paused(this);
         if(!paused){
@@ -203,6 +205,7 @@ public class MainActivity extends Activity implements LocationListener {
     private boolean precise(){return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;}
     @Override protected void onResume(){
         super.onResume();
+        if(DemoSession.active()){running=false;handingOff=false;refreshControls();applyScreen();return;}
         if(handingOff||FloatingSpeedService.isActive()){
             FloatingSpeedService.stopForActivity();stopService(new Intent(this,FloatingSpeedService.class));
             handingOff=false;loadVehicles();refreshControls();
@@ -212,6 +215,7 @@ public class MainActivity extends Activity implements LocationListener {
         applyScreen();refreshControls();TrackingTile.refresh(this);
     }
     @Override protected void onPause(){
+        if(DemoSession.active()){super.onPause();return;}
         running=false;handler.removeCallbacks(tick);if(lm!=null)lm.removeUpdates(this);clearSpeedNotice();invalidateFix("GPS paused");
         if(!handingOff){
             save();
@@ -241,7 +245,7 @@ public class MainActivity extends Activity implements LocationListener {
     @Override public void onProviderDisabled(String provider){invalidateFix("GPS disabled");}
     @Override public void onStatusChanged(String provider,int status,Bundle extras){}
     @Override public void onLocationChanged(Location l){
-        if(!running||handingOff||SpeedWidget.paused(this))return;
+        if(DemoSession.active()||!running||handingOff||SpeedWidget.paused(this))return;
         long now=SystemClock.elapsedRealtime(), stamp=l.getElapsedRealtimeNanos()/1000000;
         if(stamp<trackingSinceMs)return;
         if(now-stamp>STALE || stamp>now+1000 || !l.hasSpeed() || !l.hasAccuracy() || l.getAccuracy()>40 || (l.hasSpeedAccuracy() && l.getSpeedAccuracyMetersPerSecond()>2.5f) || !Float.isFinite(l.getSpeed()) || l.getSpeed()<0){
@@ -388,6 +392,25 @@ public class MainActivity extends Activity implements LocationListener {
     private Button settingButton(LinearLayout parent,String title){
         Button btn=button(title);btn.setAllCaps(false);btn.setTextColor(0xffe3eaf0);btn.setTextSize(14);btn.setBackgroundTintList(null);btn.setBackground(controlBackground(false));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(46));lp.setMargins(0,dp(5),0,dp(3));parent.addView(btn,lp);return btn;
     }
+    static void refreshDemo(Context c){MainActivity a=current.get();if(a!=null&&!a.isDestroyed()){a.dash.invalidate();if(!DemoSession.active()){a.handingOff=false;a.refreshControls();a.applyScreen();}}}
+    private void demoOptions(){
+        if(DemoSession.active()||handingOff)return;
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(18),dp(8),dp(18),dp(8));
+        addLabel(body,"Simulated 0–200–0 km/h in ten seconds. GPS and all driving statistics remain paused. You can leave the app to view your home widgets.");
+        addLabel(body,"Countdown (seconds, 0–60)");EditText delay=new EditText(this);delay.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);delay.setSingleLine(true);delay.setText(Integer.toString(prefs.getInt("demoDelay",5)));body.addView(delay);
+        CheckBox floating=check(body,"Open floating widget for demonstration",false);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Function test").setView(body).setNegativeButton("Cancel",null).setPositiveButton("Start",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            int seconds;try{seconds=Integer.parseInt(delay.getText().toString());}catch(NumberFormatException e){seconds=-1;}
+            if(seconds<0||seconds>60){delay.setError("Enter 0 to 60");return;}
+            if(!SpeedNotice.allowed(this)){Toast.makeText(this,"Allow notifications before running the background demo.",Toast.LENGTH_LONG).show();return;}
+            if(floating.isChecked()&&!android.provider.Settings.canDrawOverlays(this)){Toast.makeText(this,"Allow display over other apps first using FLOAT.",Toast.LENGTH_LONG).show();return;}
+            prefs.edit().putInt("demoDelay",seconds).apply();
+            pauseTracking();DemoSession.begin(seconds);refreshControls();
+            try{startForegroundService(new Intent(this,FloatingSpeedService.class).setAction(FloatingSpeedService.DEMO).putExtra("floating",floating.isChecked()));dialog.dismiss();if(floating.isChecked())moveTaskToBack(true);}
+            catch(RuntimeException e){DemoSession.end();refreshControls();Toast.makeText(this,"Unable to start demonstration",Toast.LENGTH_LONG).show();}
+        }));dialog.show();
+    }
     private void settings(){
         if(locked)return;
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(4),dp(12),dp(12));body.setBackgroundColor(0xff0e151c);
@@ -396,6 +419,7 @@ public class MainActivity extends Activity implements LocationListener {
         addLabel(display,"Display theme");Spinner colours=new Spinner(this);colours.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Amber / red","Falcon Blue","White"}));colours.setSelection(theme);display.addView(colours);
         addLabel(display,"Analogue dial maximum");Spinner ranges=new Spinner(this);int[] rr={120,200,220};display.addView(ranges);
         int selectedRange=range==120?0:range==220?2:1;
+        addLabel(display,"Analogue numbered marks");Spinner tickStyle=new Spinner(this);tickStyle.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"0, 20, 40, 60…","10, 30, 50, 70…"}));tickStyle.setSelection(prefs.getBoolean("offsetTicks",false)?1:0);display.addView(tickStyle);
         Switch keep=settingSwitch(display,"Keep screen awake",awake),dim=settingSwitch(display,"Dim night mode",night);
         LinearLayout colourCard=settingSection(body,"Speed colours","Choose up to ten starting speeds and their colours. Each colour remains active until the next threshold.");
         CheckBox visual=check(colourCard,"Use custom speed colours",colourBands);
@@ -414,6 +438,8 @@ public class MainActivity extends Activity implements LocationListener {
                 boolean imperial=pos==1;if(imperial!=prior[0]){try{int entered=Integer.parseInt(warning.getText().toString());if(entered!=SpeedBands.shown(canonicalWarning[0],prior[0]))canonicalWarning[0]=SpeedBands.canonical(entered,prior[0]);warning.setText(Integer.toString(SpeedBands.shown(canonicalWarning[0],imperial)));}catch(NumberFormatException ignored){}prior[0]=imperial;}refreshRanges.run();
             }
         });
+        LinearLayout demo=settingSection(body,"Function test","Show a simulated speed sweep without recording driving data.");
+        Button demoBtn=settingButton(demo,"Run function test");
         LinearLayout tracking=settingSection(body,"Tracking & widgets","Double tap the speed display or either home widget to start or stop GPS. Paused tracking stays off when the app is reopened.");
         Switch notice=settingSwitch(tracking,"Live speed notification",SpeedNotice.enabled(this));
         addLabel(tracking,"Show speed in the status bar where Android supports it. Keeps GPS tracking while you use other apps, until you pause. Add FW Speedometer to Android Quick Settings to start or stop tracking even when the live notification is gone.");
@@ -426,10 +452,11 @@ public class MainActivity extends Activity implements LocationListener {
         Switch update=settingSwitch(software,"Automatic update checks",autoUpdate);settingButton(software,"Check for update").setOnClickListener(v->checkUpdate(true));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(body);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("FW Speedometer · Settings").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
+        demoBtn.setOnClickListener(v->{dialog.dismiss();demoOptions();});
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             boolean imperial=units.getSelectedItemPosition()==1;int value;try{int entered=Integer.parseInt(warning.getText().toString());value=entered==SpeedBands.shown(canonicalWarning[0],imperial)?canonicalWarning[0]:SpeedBands.canonical(entered,imperial);}catch(Exception e){value=0;}
             if(value<10||value>300){warning.setError("Enter "+SpeedBands.shown(10,imperial)+" to "+SpeedBands.shown(300,imperial)+" "+SpeedBands.unit(imperial));return;}
-            prefs.edit().putBoolean("speedNotification",notice.isChecked()).apply();clearSpeedNotice();
+            prefs.edit().putBoolean("speedNotification",notice.isChecked()).putBoolean("offsetTicks",tickStyle.getSelectedItemPosition()==1).apply();clearSpeedNotice();
             mph=imperial;limit=value;theme=colours.getSelectedItemPosition();range=rr[ranges.getSelectedItemPosition()];
             awake=keep.isChecked();night=dim.isChecked();alerts=beep.isChecked();autoUpdate=update.isChecked();colourBands=visual.isChecked();bands=draft[0];save();applyScreen();refreshControls();SpeedWidget.sample(this,speed,speedColour());SpeedWidget.renderAll(this);publishSpeedNotice();dialog.dismiss();
         }));dialog.show();
@@ -553,7 +580,7 @@ public class MainActivity extends Activity implements LocationListener {
         void dial(Canvas c,float cx,float cy,float r,float fs,int active,String digits){
             float start=145,sweep=250;
             int range=SpeedBands.dialMax(MainActivity.this.range,mph);
-            double speed=displaySpeed(MainActivity.this.speed);
+            double speed=displaySpeed(displayedKmh());
             RectF outer=new RectF(cx-r,cy-r,cx+r,cy+r);
             p.setStyle(Paint.Style.FILL);
             p.setShader(new RadialGradient(cx,cy,r,new int[]{0xff10171d,0xff0c1217,0xff090e12},null,Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r,p);p.setShader(null);
@@ -565,8 +592,8 @@ public class MainActivity extends Activity implements LocationListener {
             if(Double.isFinite(speed)){p.setColor(active);c.drawArc(track,start,(float)(sweep*Math.min(speed,range)/range),false,p);}
             p.setStyle(Paint.Style.FILL);
             for(int v=0;v<=range;v+=5){
-                double a=Math.toRadians(start+sweep*v/range);float cs=(float)Math.cos(a),sn=(float)Math.sin(a);boolean major=v%20==0;float inner=r*(major?.82f:.87f);
-                line(c,cx+inner*cs,cy+inner*sn,cx+r*.90f*cs,cy+r*.90f*sn,major?0xffe1e7ed:0xff62717e,major?dp(2):dp(1));
+                double a=Math.toRadians(start+sweep*v/range);float cs=(float)Math.cos(a),sn=(float)Math.sin(a);int level=DialTicks.size(v,range,prefs.getBoolean("offsetTicks",false));boolean major=level==3;float inner=r*(major?.79f:level==2?.84f:.88f);
+                line(c,cx+inner*cs,cy+inner*sn,cx+r*.90f*cs,cy+r*.90f*sn,major?0xffe1e7ed:level==2?0xffa7b5c7:0xff62717e,major?dp(2.5f):level==2?dp(1.7f):dp(1));
                 if(major){float labelSize=Math.min(fs*1.25f,r*.155f);text(c,Integer.toString(v),cx+r*.69f*cs,cy+r*.69f*sn+labelSize*.34f,labelSize,0xffe3eaf0,true);}
             }
             if(Double.isFinite(speed)){
@@ -602,11 +629,12 @@ public class MainActivity extends Activity implements LocationListener {
             boolean wide=w>h*1.15f;float fs=Math.min(w,h)*.055f;
             p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(0,0,w*.25f,h,new int[]{0xff0d141b,0xff080d12,0xff090f14},null,Shader.TileMode.CLAMP));c.drawRect(0,0,w,h,p);p.setShader(null);
             int active=speedColour();
-            String digits=Double.isFinite(speed)?Long.toString(Math.round(displaySpeed(speed))):"--";
+            double shown=displayedKmh();String digits=Double.isFinite(shown)?Long.toString(Math.round(displaySpeed(shown))):"--";
             if(performance){drawPerformance(c,w,h,fs,active,digits);return;}
             if(mode==3){
                 float radius=Math.min(w*.483f,h*.48f);
                 dial(c,w/2,h*.50f,radius,Math.min(w,h)*.067f,active,digits);
+                if(DemoSession.active())text(c,DemoSession.label(),w/2,h*.04f,fs*.62f,0xff80baff,true);
                 return;
             }
             if(mode==2){
@@ -617,6 +645,7 @@ public class MainActivity extends Activity implements LocationListener {
                 float top=(h-digitHeight-gap-unitSize)/2;
                 segments(c,digits,w/2,top+digitHeight/2,w*.95f,digitHeight,active);
                 text(c,speedUnit(),w/2,top+digitHeight+gap+unitSize*.82f,unitSize,active,true);
+                if(DemoSession.active())text(c,DemoSession.label(),w/2,h*.04f,fs*.62f,0xff80baff,true);
                 return;
             }
             text(c,vehicleName,w/2,h*.032f,fs*.65f,0xffc0cbd6,true);
@@ -647,7 +676,7 @@ public class MainActivity extends Activity implements LocationListener {
                 float r=Math.min(w*(wide?.345f:.478f),h*(wide?.445f:.27f));
                 dial(c,mainX,mainY,r,fs,active,digits);
             }
-            String status=gps+(Float.isFinite(accuracy)?" · ±"+num(accuracy)+" m position":"")+(alerts?" · limit "+SpeedBands.shown(limit,mph)+" "+speedUnit():"");
+            String status=DemoSession.active()?DemoSession.label()+" · simulated speed":gps+(Float.isFinite(accuracy)?" · ±"+num(accuracy)+" m position":"")+(alerts?" · limit "+SpeedBands.shown(limit,mph)+" "+speedUnit():"");
             text(c,status,wide?w*.50f:w/2,h*.965f,fs*.55f,Double.isFinite(speed)?0xff75ca99:secondary(),false);
         }
     }
