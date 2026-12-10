@@ -189,14 +189,15 @@ public class MainActivity extends Activity implements LocationListener {
         if(locked||performance||handingOff)return;
         boolean paused=SpeedWidget.paused(this);
         if(!paused){
-            pauseTracking();
+            TrackingSwitch.stop(this,false);
         }else{
             if(!precise()){requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},PERMISSION);return;}
             SpeedWidget.setPaused(this,false);
-            if(SpeedWidget.present(this)&&SpeedWidget.notificationsAllowed(this))SpeedWidget.setEnabled(this,true);
+            SpeedWidget.setEnabled(this,SpeedWidget.present(this));
             running=true;startGPS();handler.removeCallbacks(tick);handler.post(tick);
         }
         applyScreen();refreshControls();
+        TrackingTile.refresh(this);
         Toast.makeText(this,paused?"Tracking resumed":"Tracking paused",Toast.LENGTH_SHORT).show();
     }
     private boolean precise(){return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;}
@@ -207,8 +208,8 @@ public class MainActivity extends Activity implements LocationListener {
             handingOff=false;loadVehicles();refreshControls();
         }
         clearSpeedNotice();running=!SpeedWidget.paused(this);handler.removeCallbacks(tick);
-        if(running){startGPS();handler.post(tick);}else{if(lm!=null)lm.removeUpdates(this);invalidateFix("Tracking paused · double tap to resume");}
-        applyScreen();refreshControls();
+        if(running){SpeedWidget.setEnabled(this,SpeedWidget.present(this));startGPS();handler.post(tick);}else{SpeedWidget.setEnabled(this,false);if(lm!=null)lm.removeUpdates(this);invalidateFix("Tracking paused · double tap to resume");}
+        applyScreen();refreshControls();TrackingTile.refresh(this);
     }
     @Override protected void onPause(){
         running=false;handler.removeCallbacks(tick);if(lm!=null)lm.removeUpdates(this);clearSpeedNotice();invalidateFix("GPS paused");
@@ -220,7 +221,7 @@ public class MainActivity extends Activity implements LocationListener {
                 catch(RuntimeException e){handingOff=false;SpeedWidget.setEnabled(this,false);}
             }else if(isFinishing()&&SpeedWidget.enabled)SpeedWidget.setEnabled(this,false);
         }
-        super.onPause();
+        super.onPause();TrackingTile.refresh(this);
     }
     @Override protected void onDestroy(){if(tone!=null)tone.release();if(pendingOverlay.get()==this)pendingOverlay.clear();if(current.get()==this)current.clear();super.onDestroy();}
     @Override public void onRequestPermissionsResult(int req,String[] permissions,int[] results){super.onRequestPermissionsResult(req,permissions,results);if(req==PERMISSION && running)startGPS();}
@@ -415,7 +416,7 @@ public class MainActivity extends Activity implements LocationListener {
         });
         LinearLayout tracking=settingSection(body,"Tracking & widgets","Double tap the speed display or either home widget to start or stop GPS. Paused tracking stays off when the app is reopened.");
         Switch notice=settingSwitch(tracking,"Live speed notification",SpeedNotice.enabled(this));
-        addLabel(tracking,"Show speed in the status bar where Android supports it. Keeps GPS tracking while you use other apps, until you pause. Allow notifications in Android settings.");
+        addLabel(tracking,"Show speed in the status bar where Android supports it. Keeps GPS tracking while you use other apps, until you pause. Add FW Speedometer to Android Quick Settings to start or stop tracking even when the live notification is gone.");
         settingButton(tracking,"Reset trip distance").setOnClickListener(v->resetStatistic(0));
         settingButton(tracking,"Reset maximum speed").setOnClickListener(v->resetStatistic(1));
         settingButton(tracking,"Reset average speed").setOnClickListener(v->resetStatistic(2));
