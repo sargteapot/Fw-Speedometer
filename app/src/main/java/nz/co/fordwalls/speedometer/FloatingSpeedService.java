@@ -120,7 +120,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private void demoFrame(){
         if(!DemoSession.active()||!SpeedNotice.allowed(this)||(widget!=null&&!Settings.canDrawOverlays(this))){shutdown();return;}
         long elapsed=DemoSession.elapsed(),now=SystemClock.elapsedRealtime();
-        if(elapsed>DemoSweep.DURATION+250){shutdown();return;}
+        if(elapsed>DemoSession.duration()+250){shutdown();return;}
         double value=DemoSession.speed();int color=colours?bands.displayColour(value,mph):baseColour;
         if(readout!=null){readout.setReading(elapsed<0?DemoSession.countdown():SpeedNotice.reading(value,mph),color);unit.setText(elapsed<0?"DEMO IN":"DEMO "+SpeedBands.unit(mph));unit.setTextColor(color);}
         MainActivity.refreshDemo(this);
