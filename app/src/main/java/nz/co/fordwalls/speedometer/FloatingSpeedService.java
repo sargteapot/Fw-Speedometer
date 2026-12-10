@@ -30,7 +30,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private double metres,total,seconds,max,last=Double.NaN;
     private long lastStamp=0,fix=0,lastSave=0,lastBeep=0;
     private int baseColour,limit;
-    private boolean colours,alerts,started,closing,touchLocked,homeOnly;
+    private boolean colours,alerts,started,closing,touchLocked,homeOnly,mph;
     private float requestedOpacity;
     private SpeedBands bands;
     private ToneGenerator tone;
@@ -59,7 +59,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         homeOnly=i!=null&&HOME_WIDGET.equals(i.getAction());
         try{
             if((!homeOnly&&!Settings.canDrawOverlays(this))||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED||!getSystemService(NotificationManager.class).areNotificationsEnabled())throw new SecurityException();
-            prefs=getSharedPreferences("settings",MODE_PRIVATE);
+            prefs=getSharedPreferences("settings",MODE_PRIVATE);mph=prefs.getBoolean("speedMph",false);
             vehicleId=prefs.getString("activeVehicle","default");
             metres=read("trip");total=read("total");seconds=read("seconds");max=read("max");
             int theme=prefs.getInt(key("theme"),0);baseColour=theme==1?0xff48baff:theme==2?0xffeff3f7:0xffffa51c;
@@ -120,7 +120,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         widget=new LinearLayout(this);widget.setOrientation(LinearLayout.VERTICAL);widget.setGravity(Gravity.CENTER);widget.setPadding(dp(4),dp(3),dp(4),dp(3));
         GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff151e26,0xff10171d,0xff0e151a});bg.setCornerRadius(dp(20));bg.setStroke(dp(1),0xff28343e);widget.setBackground(bg);
         readout=new TextView(this);readout.setGravity(Gravity.CENTER);readout.setIncludeFontPadding(false);readout.setTextSize(size*.46f);readout.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));readout.setMaxLines(1);readout.setAutoSizeTextTypeUniformWithConfiguration(12,Math.max(12,Math.round(size*.46f)),1,android.util.TypedValue.COMPLEX_UNIT_SP);readout.setText("--");readout.setTextColor(0xffa7b5c7);
-        unit=new TextView(this);unit.setGravity(Gravity.CENTER);unit.setTextSize(Math.max(10,size*.105f));unit.setText("km/h");unit.setTextColor(0xffa7b5c7);
+        unit=new TextView(this);unit.setGravity(Gravity.CENTER);unit.setTextSize(Math.max(10,size*.105f));unit.setText(SpeedBands.unit(mph));unit.setTextColor(0xffa7b5c7);
         widget.addView(readout,new LinearLayout.LayoutParams(-1,0,1));widget.addView(unit,new LinearLayout.LayoutParams(-1,-2));
         params=new WindowManager.LayoutParams(dp(size),dp(size*.69f),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
         params.gravity=Gravity.TOP|Gravity.LEFT;
@@ -169,8 +169,8 @@ public final class FloatingSpeedService extends Service implements LocationListe
             double dt=(stamp-lastStamp)/1000.0,d=(last+s)*.5*dt;metres+=d;total+=d;seconds+=dt;
         }
         lastStamp=fix=stamp;last=s;double kmh=s*3.6;max=Math.max(max,kmh);
-        int color=colours?bands.colour(Math.round(kmh)):baseColour;
-        if(readout!=null){readout.setText(Long.toString(Math.round(kmh)));readout.setTextColor(color);unit.setTextColor(color);}
+        int color=colours?bands.displayColour(kmh,mph):baseColour;
+        if(readout!=null){readout.setText(Long.toString(Math.round(SpeedBands.display(kmh,mph))));readout.setTextColor(color);unit.setTextColor(color);}
         SpeedWidget.sample(this,kmh,color);
         if(alerts&&kmh>limit&&now-lastBeep>3500){lastBeep=now;try{if(tone==null)tone=new ToneGenerator(AudioManager.STREAM_MUSIC,55);tone.startTone(ToneGenerator.TONE_PROP_BEEP,180);}catch(RuntimeException ignored){}}
         if(now-lastSave>10000){lastSave=now;persist();}
