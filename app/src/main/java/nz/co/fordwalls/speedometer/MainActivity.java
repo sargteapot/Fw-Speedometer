@@ -397,17 +397,49 @@ public class MainActivity extends Activity implements LocationListener {
     private void demoOptions(){
         if(DemoSession.active()||handingOff)return;
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(18),dp(8),dp(18),dp(8));
-        addLabel(body,"Simulated 0–200–0 km/h in ten seconds. GPS and all driving statistics remain paused. You can leave the app to view your home widgets.");
+        addLabel(body,"Choose a simulated speed range and total sweep duration. GPS and all driving statistics remain paused. You can leave the app to view your home widgets.");
         addLabel(body,"Countdown (seconds, 0–60)");EditText delay=new EditText(this);delay.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);delay.setSingleLine(true);delay.setText(Integer.toString(prefs.getInt("demoDelay",5)));body.addView(delay);
+        final int maxSpeed=mph?186:300;
+        final double factor=mph?1.609344:1.0;
+        TextView durationLabel=new TextView(this),lowLabel=new TextView(this),highLabel=new TextView(this),summary=new TextView(this);
+        SeekBar duration=new SeekBar(this),low=new SeekBar(this),high=new SeekBar(this);
+        duration.setMax(50);duration.setProgress(Math.max(0,Math.min(50,prefs.getInt("demoDuration",10)-10)));
+        low.setMax(maxSpeed-1);high.setMax(maxSpeed-1);
+        int savedHigh=Math.max(1,Math.min(maxSpeed,(int)Math.round(prefs.getFloat("demoHighKmh",200f)/factor)));
+        int savedLow=Math.max(0,Math.min(savedHigh-1,(int)Math.round(prefs.getFloat("demoLowKmh",0f)/factor)));
+        low.setProgress(savedLow);high.setProgress(savedHigh-1);
+        duration.setContentDescription("Total demonstration duration");low.setContentDescription("Starting speed");high.setContentDescription("Peak speed");
+        for(TextView label:new TextView[]{durationLabel,lowLabel,highLabel,summary}){label.setTextColor(0xffe3eaf0);label.setTextSize(14);label.setPadding(0,dp(6),0,0);}
+        summary.setTextColor(0xff80baff);
+        body.addView(durationLabel);body.addView(duration);body.addView(lowLabel);body.addView(low);body.addView(highLabel);body.addView(high);body.addView(summary);
+        Runnable updateLabels=()->{
+            int seconds=10+duration.getProgress(),from=low.getProgress(),to=1+high.getProgress();
+            durationLabel.setText("Total duration · "+seconds+" s");
+            lowLabel.setText("Starting speed · "+from+" "+speedUnit());
+            highLabel.setText("Peak speed · "+to+" "+speedUnit());
+            summary.setText(from+" → "+to+" → "+from+" "+speedUnit()+" · "+seconds+" s");
+        };
+        SeekBar.OnSeekBarChangeListener listener=new SeekBar.OnSeekBarChangeListener(){
+            public void onStartTrackingTouch(SeekBar bar){}
+            public void onStopTrackingTouch(SeekBar bar){}
+            public void onProgressChanged(SeekBar bar,int value,boolean user){
+                if(user&&bar==low&&low.getProgress()>=1+high.getProgress())high.setProgress(low.getProgress());
+                if(user&&bar==high&&1+high.getProgress()<=low.getProgress())low.setProgress(high.getProgress());
+                updateLabels.run();
+            }
+        };
+        duration.setOnSeekBarChangeListener(listener);low.setOnSeekBarChangeListener(listener);high.setOnSeekBarChangeListener(listener);updateLabels.run();
         CheckBox floating=check(body,"Open floating widget for demonstration",false);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Function test").setView(body).setNegativeButton("Cancel",null).setPositiveButton("Start",null).create();
+        ScrollView demoScroll=new ScrollView(this);demoScroll.addView(body);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Function test").setView(demoScroll).setNegativeButton("Cancel",null).setPositiveButton("Start",null).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             int seconds;try{seconds=Integer.parseInt(delay.getText().toString());}catch(NumberFormatException e){seconds=-1;}
             if(seconds<0||seconds>60){delay.setError("Enter 0 to 60");return;}
             if(!SpeedNotice.allowed(this)){Toast.makeText(this,"Allow notifications before running the background demo.",Toast.LENGTH_LONG).show();return;}
             if(floating.isChecked()&&!android.provider.Settings.canDrawOverlays(this)){Toast.makeText(this,"Allow display over other apps first using FLOAT.",Toast.LENGTH_LONG).show();return;}
-            prefs.edit().putInt("demoDelay",seconds).apply();
-            pauseTracking();DemoSession.begin(seconds);refreshControls();applyScreen();
+            int sweepSeconds=10+duration.getProgress();double from=low.getProgress()*factor,to=(1+high.getProgress())*factor;
+            prefs.edit().putInt("demoDelay",seconds).putInt("demoDuration",sweepSeconds).putFloat("demoLowKmh",(float)from).putFloat("demoHighKmh",(float)to).apply();
+            pauseTracking();DemoSession.begin(seconds,sweepSeconds,from,to);refreshControls();applyScreen();
             try{startForegroundService(new Intent(this,FloatingSpeedService.class).setAction(FloatingSpeedService.DEMO).putExtra("floating",floating.isChecked()));dialog.dismiss();}
             catch(RuntimeException e){DemoSession.end();refreshControls();applyScreen();Toast.makeText(this,"Unable to start demonstration",Toast.LENGTH_LONG).show();}
         }));dialog.show();
@@ -580,7 +612,8 @@ public class MainActivity extends Activity implements LocationListener {
         }
         void dial(Canvas c,float cx,float cy,float r,float fs,int active,String digits){
             float start=145,sweep=250;
-            int range=DemoSession.active()?SpeedBands.dialMax(200,mph):SpeedBands.dialMax(MainActivity.this.range,mph);
+            int normalRange=SpeedBands.dialMax(MainActivity.this.range,mph);
+            int range=DemoSession.active()?DemoSession.dialMaximum(normalRange,mph):normalRange;
             double speed=displaySpeed(displayedKmh());
             RectF outer=new RectF(cx-r,cy-r,cx+r,cy+r);
             p.setStyle(Paint.Style.FILL);
