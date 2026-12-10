@@ -24,7 +24,10 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private WindowManager wm;
     private WindowManager.LayoutParams params;
     private LinearLayout widget;
-    private TextView readout,unit;
+    private DigitView readout;
+    private TextView unit;
+    private LinearLayout adjustPanel;
+    private WindowManager.LayoutParams adjustParams;
     private LocationManager lm;
     private String vehicleId;
     private double metres,total,averageMetres,seconds,max,last=Double.NaN;
@@ -108,6 +111,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private void setTouchLocked(boolean value){
         if(widget==null||closing)return;
         touchLocked=value;
+        if(value)hideAdjustments();
         applyTouchFlags();
         try{wm.updateViewLayout(widget,params);}catch(RuntimeException e){shutdown();return;}
         prefs.edit().putBoolean("overlayLocked",touchLocked).apply();
@@ -121,7 +125,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         int size=Math.max(64,Math.min(224,prefs.getInt("overlaySize",112)));
         widget=new LinearLayout(this);widget.setOrientation(LinearLayout.VERTICAL);widget.setGravity(Gravity.CENTER);widget.setPadding(dp(4),dp(3),dp(4),dp(3));
         GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff151e26,0xff10171d,0xff0e151a});bg.setCornerRadius(dp(20));bg.setStroke(dp(1),0xff28343e);widget.setBackground(bg);
-        readout=new TextView(this);readout.setGravity(Gravity.CENTER);readout.setIncludeFontPadding(false);readout.setTextSize(size*.46f);readout.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));readout.setMaxLines(1);readout.setAutoSizeTextTypeUniformWithConfiguration(12,Math.max(12,Math.round(size*.46f)),1,android.util.TypedValue.COMPLEX_UNIT_SP);readout.setText("--");readout.setTextColor(0xffa7b5c7);
+        readout=new DigitView();
         unit=new TextView(this);unit.setGravity(Gravity.CENTER);unit.setTextSize(Math.max(10,size*.105f));unit.setText(SpeedBands.unit(mph));unit.setTextColor(0xffa7b5c7);
         widget.addView(readout,new LinearLayout.LayoutParams(-1,0,1));widget.addView(unit,new LinearLayout.LayoutParams(-1,-2));
         params=new WindowManager.LayoutParams(dp(size),dp(size*.69f),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
@@ -135,20 +139,81 @@ public final class FloatingSpeedService extends Service implements LocationListe
             public boolean onTouch(View v,android.view.MotionEvent e){
                 if(touchLocked)return false;
                 switch(e.getActionMasked()){
-                    case MotionEvent.ACTION_DOWN:downX=e.getRawX();downY=e.getRawY();startX=params.x;startY=params.y;dragged=false;return true;
+                    case MotionEvent.ACTION_DOWN:hideAdjustments();downX=e.getRawX();downY=e.getRawY();startX=params.x;startY=params.y;dragged=false;return true;
                     case MotionEvent.ACTION_MOVE:
                         float dx=e.getRawX()-downX,dy=e.getRawY()-downY;
                         if(Math.hypot(dx,dy)>ViewConfiguration.get(FloatingSpeedService.this).getScaledTouchSlop())dragged=true;
                         if(dragged){Point area=area();params.x=Math.max(0,Math.min(area.x,startX+Math.round(dx)));params.y=Math.max(0,Math.min(area.y,startY+Math.round(dy)));wm.updateViewLayout(widget,params);positionX=area.x==0?0:(float)params.x/area.x;positionY=area.y==0?0:(float)params.y/area.y;}
                         return true;
                     case MotionEvent.ACTION_UP:
-                        rememberPosition();return true;
+                        rememberPosition();if(dragged)showAdjustments();return true;
                     case MotionEvent.ACTION_CANCEL:rememberPosition();return true;
                     default:return true;
                 }
             }
         });
         wm.addView(widget,params);
+    }
+    private final class DigitView extends View {
+        private final SegmentDisplay display=new SegmentDisplay();
+        private String value="--";private int color=0xffa7b5c7;
+        DigitView(){super(FloatingSpeedService.this);}
+        void setReading(String text,int tint){if(!text.equals(value)||tint!=color){value=text;color=tint;invalidate();}}
+        @Override protected void onDraw(Canvas c){super.onDraw(c);display.draw(c,value,getWidth()/2f,getHeight()/2f,getWidth()*.95f,getHeight()*.88f,color,Math.max(2,value.length()));}
+    }
+    private void hideAdjustments(){
+        if(adjustPanel!=null&&wm!=null){try{wm.removeView(adjustPanel);}catch(RuntimeException ignored){}}
+        adjustPanel=null;adjustParams=null;
+    }
+    private Point screenSize(){Point p=new Point();wm.getDefaultDisplay().getSize(p);return p;}
+    private void placeAdjustments(){
+        if(adjustPanel==null||adjustParams==null||params==null)return;
+        Point screen=screenSize();int gap=dp(6),pw=adjustParams.width,ph=adjustParams.height;
+        int right=params.x+params.width+gap,left=params.x-pw-gap;
+        int x,y;
+        if(right+pw<=screen.x){x=right;y=params.y+(params.height-ph)/2;}
+        else if(left>=0){x=left;y=params.y+(params.height-ph)/2;}
+        else{ x=params.x+(params.width-pw)/2;int below=params.y+params.height+gap,above=params.y-ph-gap;y=below+ph<=screen.y?below:above>=0?above:Math.max(0,Math.min(screen.y-ph,below));}
+        adjustParams.x=Math.max(0,Math.min(Math.max(0,screen.x-pw),x));
+        adjustParams.y=Math.max(0,Math.min(Math.max(0,screen.y-ph),y));
+    }
+    private TextView panelLabel(String value){
+        TextView t=new TextView(this);t.setText(value);t.setTextColor(0xffe4edf5);t.setTextSize(12);t.setIncludeFontPadding(false);return t;
+    }
+    private void showAdjustments(){
+        if(closing||touchLocked||widget==null||wm==null)return;
+        hideAdjustments();
+        Point screen=screenSize();
+        adjustPanel=new LinearLayout(this);adjustPanel.setOrientation(LinearLayout.VERTICAL);adjustPanel.setPadding(dp(10),dp(8),dp(10),dp(6));
+        GradientDrawable bg=new GradientDrawable();bg.setColor(0xff141e27);bg.setCornerRadius(dp(14));bg.setStroke(dp(1),0xff394854);adjustPanel.setBackground(bg);
+        TextView sizeLabel=panelLabel("Size · "+prefs.getInt("overlaySize",112)+" dp"),alphaLabel=panelLabel("Transparency · "+(100-Math.round(requestedOpacity*100))+"%");
+        SeekBar size=new SeekBar(this);size.setMax(160);size.setProgress(Math.max(0,Math.min(160,prefs.getInt("overlaySize",112)-64)));size.setContentDescription("Floating speedometer size");
+        SeekBar transparency=new SeekBar(this);transparency.setMax(80);transparency.setProgress(100-Math.round(requestedOpacity*100));transparency.setContentDescription("Floating speedometer transparency");
+        adjustPanel.addView(sizeLabel,new LinearLayout.LayoutParams(-1,dp(18)));
+        adjustPanel.addView(size,new LinearLayout.LayoutParams(-1,dp(36)));
+        adjustPanel.addView(alphaLabel,new LinearLayout.LayoutParams(-1,dp(18)));
+        adjustPanel.addView(transparency,new LinearLayout.LayoutParams(-1,dp(36)));
+        Button done=new Button(this);done.setText("Done");done.setAllCaps(false);done.setTextSize(12);done.setTextColor(0xffe4edf5);done.setPadding(0,0,0,0);done.setMinHeight(0);done.setMinimumHeight(0);GradientDrawable buttonBg=new GradientDrawable();buttonBg.setColor(0xff24323e);buttonBg.setCornerRadius(dp(10));done.setBackground(buttonBg);adjustPanel.addView(done,new LinearLayout.LayoutParams(-1,dp(32)));done.setOnClickListener(v->hideAdjustments());
+        size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onStartTrackingTouch(SeekBar b){}
+            public void onProgressChanged(SeekBar b,int progress,boolean user){if(!user||closing||touchLocked)return;int value=64+progress;sizeLabel.setText("Size · "+value+" dp");resizeWidget(value);}
+            public void onStopTrackingTouch(SeekBar b){if(adjustPanel!=null){placeAdjustments();try{wm.updateViewLayout(adjustPanel,adjustParams);}catch(RuntimeException e){hideAdjustments();}}}
+        });
+        transparency.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onStartTrackingTouch(SeekBar b){}
+            public void onProgressChanged(SeekBar b,int progress,boolean user){if(!user||closing||touchLocked)return;requestedOpacity=(100-progress)/100f;alphaLabel.setText("Transparency · "+progress+"%");applyTouchFlags();try{wm.updateViewLayout(widget,params);}catch(RuntimeException e){shutdown();return;}prefs.edit().putInt("overlayAlpha",100-progress).apply();}
+            public void onStopTrackingTouch(SeekBar b){}
+        });
+        adjustParams=new WindowManager.LayoutParams(Math.min(dp(190),screen.x),Math.min(dp(156),screen.y),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
+        adjustParams.gravity=Gravity.TOP|Gravity.LEFT;placeAdjustments();
+        try{wm.addView(adjustPanel,adjustParams);}catch(RuntimeException e){hideAdjustments();}
+    }
+    private void resizeWidget(int size){
+        if(widget==null||closing||touchLocked)return;
+        Point screen=screenSize();params.width=Math.min(dp(size),screen.x);params.height=Math.min(dp(size*.69f),screen.y);
+        unit.setTextSize(Math.max(10,size*.105f));place();
+        try{wm.updateViewLayout(widget,params);}catch(RuntimeException e){shutdown();return;}
+        prefs.edit().putInt("overlaySize",size).apply();rememberPosition();
     }
     private float clamp(float v){return Math.max(0,Math.min(1,v));}
     private Point area(){
@@ -157,8 +222,8 @@ public final class FloatingSpeedService extends Service implements LocationListe
     }
     private void place(){Point a=area();params.x=Math.round(positionX*a.x);params.y=Math.round(positionY*a.y);}
     private void rememberPosition(){if(prefs!=null)prefs.edit().putFloat("overlayX",positionX).putFloat("overlayY",positionY).apply();}
-    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(widget!=null&&!closing){place();try{wm.updateViewLayout(widget,params);}catch(RuntimeException ignored){}}}
-    private void invalidateFix(){lastStamp=fix=0;last=Double.NaN;SpeedWidget.clearFix(this);if(readout!=null){readout.setText("--");readout.setTextColor(0xffa7b5c7);unit.setTextColor(0xffa7b5c7);}}
+    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);hideAdjustments();if(widget!=null&&!closing){place();try{wm.updateViewLayout(widget,params);}catch(RuntimeException ignored){}}}
+    private void invalidateFix(){lastStamp=fix=0;last=Double.NaN;SpeedWidget.clearFix(this);if(readout!=null){readout.setReading("--",0xffa7b5c7);unit.setTextColor(0xffa7b5c7);}}
     @Override public void onProviderEnabled(String provider){}
     @Override public void onProviderDisabled(String provider){invalidateFix();}
     @Override public void onStatusChanged(String provider,int status,Bundle extras){}
@@ -173,7 +238,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         }
         lastStamp=fix=stamp;last=s;double kmh=s*3.6;max=Math.max(max,kmh);
         int color=colours?bands.displayColour(kmh,mph):baseColour;
-        if(readout!=null){readout.setText(Long.toString(Math.round(SpeedBands.display(kmh,mph))));readout.setTextColor(color);unit.setTextColor(color);}
+        if(readout!=null){readout.setReading(Long.toString(Math.round(SpeedBands.display(kmh,mph))),color);unit.setTextColor(color);}
         SpeedWidget.sample(this,kmh,color);
         if(alerts&&kmh>limit&&now-lastBeep>3500){lastBeep=now;try{if(tone==null)tone=new ToneGenerator(AudioManager.STREAM_MUSIC,55);tone.startTone(ToneGenerator.TONE_PROP_BEEP,180);}catch(RuntimeException ignored){}}
         if(now-lastSave>10000){lastSave=now;persist();}
@@ -182,7 +247,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private void shutdown(){shutdown(false);}
     private void shutdown(boolean keepWidget){
         if(closing)return;closing=true;handler.removeCallbacksAndMessages(null);
-        if(lm!=null)lm.removeUpdates(this);persist();rememberPosition();
+        if(lm!=null)lm.removeUpdates(this);persist();rememberPosition();hideAdjustments();
         if(widget!=null&&wm!=null){try{wm.removeView(widget);}catch(RuntimeException ignored){}}
         widget=null;if(tone!=null){tone.release();tone=null;}
         if(active==this)active=null;
