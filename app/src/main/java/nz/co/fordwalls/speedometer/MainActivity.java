@@ -127,7 +127,7 @@ public class MainActivity extends Activity implements LocationListener {
         controls.setVisibility(minimalMode()?View.GONE:View.VISIBLE);
         modeBtn.setText(mode==0?"DIGITAL":mode==1?"ANALOGUE":mode==2?"MIN\nDIGITAL":"MIN\nANALOGUE");
         lockBtn.setText(locked?"HOLD TO UNLOCK":"LOCK");
-        modeBtn.setEnabled(!locked); settingsBtn.setEnabled(!locked&&!DemoSession.active());vehicleBtn.setEnabled(!locked&&!DemoSession.active());performanceBtn.setEnabled(!locked&&!DemoSession.active());runBtn.setEnabled(!locked&&!SpeedWidget.paused(this));floatBtn.setEnabled(!locked&&!handingOff&&!SpeedWidget.paused(this));
+        modeBtn.setEnabled(!locked); settingsBtn.setEnabled(!locked&&!DemoSession.active());vehicleBtn.setEnabled(!locked&&!DemoSession.active());performanceBtn.setEnabled(!locked&&!DemoSession.active());runBtn.setEnabled(!locked&&!SpeedWidget.paused(this));floatBtn.setEnabled(!locked&&!handingOff&&!SpeedWidget.paused(this)&&!DemoSession.active());
         floatBtn.setVisibility(performance?View.GONE:View.VISIBLE);modeBtn.setVisibility(performance?View.GONE:View.VISIBLE);vehicleBtn.setVisibility(performance?View.GONE:View.VISIBLE);settingsBtn.setVisibility(performance?View.GONE:View.VISIBLE);
         runBtn.setVisibility(performance?View.VISIBLE:View.GONE);performanceBtn.setText(performance?"BACK":"TESTS");runBtn.setText(run.active()?"STOP":"ARM");
         for(Button b:new Button[]{modeBtn,lockBtn,settingsBtn,vehicleBtn,performanceBtn,runBtn,floatBtn}){
@@ -146,7 +146,7 @@ public class MainActivity extends Activity implements LocationListener {
         d.addState(new int[]{},controlFace(0xff161e26,0xff141c23,selected?0xff68604c:0xff222c35));return d;
     }
     private void applyScreen(){
-        if(awake&&!SpeedWidget.paused(this))getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if(awake&&(!SpeedWidget.paused(this)||DemoSession.active()))getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         WindowManager.LayoutParams p=getWindow().getAttributes(); p.screenBrightness=night?0.18f:-1f; getWindow().setAttributes(p);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
     }
@@ -157,7 +157,7 @@ public class MainActivity extends Activity implements LocationListener {
     @Override public void onWindowFocusChanged(boolean f){super.onWindowFocusChanged(f);if(f)applyScreen();}
     private static int normaliseRange(int value){return value==120||value==220?value:200;}
     private void cycle(){cycle(1);}
-    private void cycle(int direction){if(locked||performance)return;mode=StatWindow.nextMode(mode,direction);save();refreshControls();}
+    private void cycle(int direction){if(locked||performance)return;mode=StatWindow.nextMode(mode,direction);if(!DemoSession.active())save();refreshControls();}
     private void resetStatistic(int stat){
         if(locked||performance||DemoSession.active())return;
         String name=stat==0?"trip distance":stat==1?"maximum speed":"average speed";
@@ -392,6 +392,7 @@ public class MainActivity extends Activity implements LocationListener {
     private Button settingButton(LinearLayout parent,String title){
         Button btn=button(title);btn.setAllCaps(false);btn.setTextColor(0xffe3eaf0);btn.setTextSize(14);btn.setBackgroundTintList(null);btn.setBackground(controlBackground(false));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(46));lp.setMargins(0,dp(5),0,dp(3));parent.addView(btn,lp);return btn;
     }
+    static void demoReady(boolean floating){MainActivity a=current.get();if(floating&&a!=null&&!a.isDestroyed()&&!a.isFinishing())a.moveTaskToBack(true);}
     static void refreshDemo(Context c){MainActivity a=current.get();if(a!=null&&!a.isDestroyed()){a.dash.invalidate();if(!DemoSession.active()){a.handingOff=false;a.refreshControls();a.applyScreen();}}}
     private void demoOptions(){
         if(DemoSession.active()||handingOff)return;
@@ -406,9 +407,9 @@ public class MainActivity extends Activity implements LocationListener {
             if(!SpeedNotice.allowed(this)){Toast.makeText(this,"Allow notifications before running the background demo.",Toast.LENGTH_LONG).show();return;}
             if(floating.isChecked()&&!android.provider.Settings.canDrawOverlays(this)){Toast.makeText(this,"Allow display over other apps first using FLOAT.",Toast.LENGTH_LONG).show();return;}
             prefs.edit().putInt("demoDelay",seconds).apply();
-            pauseTracking();DemoSession.begin(seconds);refreshControls();
-            try{startForegroundService(new Intent(this,FloatingSpeedService.class).setAction(FloatingSpeedService.DEMO).putExtra("floating",floating.isChecked()));dialog.dismiss();if(floating.isChecked())moveTaskToBack(true);}
-            catch(RuntimeException e){DemoSession.end();refreshControls();Toast.makeText(this,"Unable to start demonstration",Toast.LENGTH_LONG).show();}
+            pauseTracking();DemoSession.begin(seconds);refreshControls();applyScreen();
+            try{startForegroundService(new Intent(this,FloatingSpeedService.class).setAction(FloatingSpeedService.DEMO).putExtra("floating",floating.isChecked()));dialog.dismiss();}
+            catch(RuntimeException e){DemoSession.end();refreshControls();applyScreen();Toast.makeText(this,"Unable to start demonstration",Toast.LENGTH_LONG).show();}
         }));dialog.show();
     }
     private void settings(){
@@ -579,7 +580,7 @@ public class MainActivity extends Activity implements LocationListener {
         }
         void dial(Canvas c,float cx,float cy,float r,float fs,int active,String digits){
             float start=145,sweep=250;
-            int range=SpeedBands.dialMax(MainActivity.this.range,mph);
+            int range=DemoSession.active()?SpeedBands.dialMax(200,mph):SpeedBands.dialMax(MainActivity.this.range,mph);
             double speed=displaySpeed(displayedKmh());
             RectF outer=new RectF(cx-r,cy-r,cx+r,cy+r);
             p.setStyle(Paint.Style.FILL);
