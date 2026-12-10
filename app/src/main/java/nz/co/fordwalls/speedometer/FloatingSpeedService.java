@@ -55,13 +55,13 @@ public final class FloatingSpeedService extends Service implements LocationListe
     static void stopWidgetSession(Context c){if(active!=null)active.shutdown();}
     @Override public IBinder onBind(Intent i){return null;}
     @Override public int onStartCommand(Intent i,int flags,int startId){
-        if(i!=null&&STOP.equals(i.getAction())){boolean close=SpeedWidget.enabled;SpeedWidget.setPaused(this,true);shutdown();if(close)MainActivity.closeForWidget();return START_NOT_STICKY;}
+        if(i!=null&&STOP.equals(i.getAction())){TrackingSwitch.stop(this,false);shutdown();return START_NOT_STICKY;}
         if(i!=null&&(LOCK.equals(i.getAction())||UNLOCK.equals(i.getAction()))){
             if(started&&!closing)setTouchLocked(LOCK.equals(i.getAction()));
             else stopSelf();
             return START_NOT_STICKY;
         }
-        if(started)return START_NOT_STICKY;
+        if(started){TrackingSwitch.startingFinished(this,true);return START_NOT_STICKY;}
         if(closing){stopSelf();return START_NOT_STICKY;}
         statusOnly=i!=null&&STATUS_ONLY.equals(i.getAction());
         homeOnly=statusOnly||(i!=null&&HOME_WIDGET.equals(i.getAction()));
@@ -85,8 +85,8 @@ public final class FloatingSpeedService extends Service implements LocationListe
             lm=(LocationManager)getSystemService(LOCATION_SERVICE);
             if(!lm.isProviderEnabled(LocationManager.GPS_PROVIDER))throw new IllegalStateException("GPS disabled");
             trackingSinceMs=SystemClock.elapsedRealtime();lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,500,0,this,Looper.getMainLooper());
-            started=true;active=this;noticeKey="--";noticeAt=SystemClock.elapsedRealtime();handler.post(tick);if(!homeOnly)MainActivity.overlayReady(true);
-        }catch(RuntimeException ex){shutdown();if(!homeOnly)MainActivity.overlayReady(false);}
+            started=true;active=this;SpeedWidget.setEnabled(this,SpeedWidget.present(this));TrackingSwitch.startingFinished(this,true);noticeKey="--";noticeAt=SystemClock.elapsedRealtime();handler.post(tick);if(!homeOnly)MainActivity.overlayReady(true);
+        }catch(RuntimeException ex){shutdown();if(homeOnly)TrackingSwitch.startingFinished(this,false);else MainActivity.overlayReady(false);}
         return START_NOT_STICKY;
     }
     private float effectiveOpacity(){
@@ -269,7 +269,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         widget=null;if(tone!=null){tone.release();tone=null;}
         if(active==this)active=null;
         if(!keepWidget&&SpeedWidget.enabled)SpeedWidget.setEnabled(this,false);else if(keepWidget)SpeedWidget.clearFix(this);
-        stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
+        stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();TrackingTile.refresh(this);
     }
     @Override public void onDestroy(){shutdown();super.onDestroy();}
 }
