@@ -29,6 +29,10 @@ jobs:
         run: |
           javac -d /tmp/fw-tests app/src/main/java/nz/co/fordwalls/speedometer/PerformanceRun.java tests/PerformanceRunTest.java
           java -cp /tmp/fw-tests nz.co.fordwalls.speedometer.PerformanceRunTest
+      - name: Test independent statistic reset intervals and swipe navigation
+        run: |
+          javac -d /tmp/fw-tests app/src/main/java/nz/co/fordwalls/speedometer/StatWindow.java tests/StatWindowTest.java
+          java -cp /tmp/fw-tests nz.co.fordwalls.speedometer.StatWindowTest
       - run: gradle :app:assembleDebug :app:lintDebug
       - uses: actions/upload-artifact@v4
         with:
