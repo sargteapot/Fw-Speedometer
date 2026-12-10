@@ -17,6 +17,7 @@ import android.widget.*;
 public final class FloatingSpeedService extends Service implements LocationListener {
     private static FloatingSpeedService active;
     static final String CHANNEL="floating_speed";
+    static final String HOME_WIDGET="nz.co.fordwalls.speedometer.HOME_WIDGET";
     private static final String STOP="nz.co.fordwalls.speedometer.STOP_FLOAT",LOCK="nz.co.fordwalls.speedometer.LOCK_FLOAT",UNLOCK="nz.co.fordwalls.speedometer.UNLOCK_FLOAT";
     private final Handler handler=new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -29,50 +30,54 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private double metres,total,seconds,max,last=Double.NaN;
     private long lastStamp=0,fix=0,lastSave=0,lastBeep=0;
     private int baseColour,limit;
-    private boolean colours,alerts,started,closing,touchLocked;
+    private boolean colours,alerts,started,closing,touchLocked,homeOnly;
     private float requestedOpacity;
     private SpeedBands bands;
     private ToneGenerator tone;
     private float positionX,positionY;
     private final Runnable tick=new Runnable(){public void run(){
         if(closing)return;
-        if(!Settings.canDrawOverlays(FloatingSpeedService.this)||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){shutdown();return;}
+        if((!homeOnly&&!Settings.canDrawOverlays(FloatingSpeedService.this))||(homeOnly&&(!SpeedWidget.enabled||!SpeedWidget.present(FloatingSpeedService.this)))||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){shutdown();return;}
         NotificationManager nm=getSystemService(NotificationManager.class);
         if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL)==null||nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE){shutdown();return;}
         if(fix>0&&SystemClock.elapsedRealtime()-fix>5000)invalidateFix();
         handler.postDelayed(this,500);
     }};
     static boolean isActive(){return active!=null;}
-    static void stopForActivity(){if(active!=null)active.shutdown();}
+    static void stopForActivity(){if(active!=null)active.shutdown(true);}
+    static void stopWidgetSession(Context c){if(active!=null)active.shutdown();}
     @Override public IBinder onBind(Intent i){return null;}
     @Override public int onStartCommand(Intent i,int flags,int startId){
-        if(i!=null&&STOP.equals(i.getAction())){shutdown();return START_NOT_STICKY;}
+        if(i!=null&&STOP.equals(i.getAction())){boolean close=SpeedWidget.enabled;shutdown();if(close)MainActivity.closeForWidget();return START_NOT_STICKY;}
         if(i!=null&&(LOCK.equals(i.getAction())||UNLOCK.equals(i.getAction()))){
             if(started&&!closing)setTouchLocked(LOCK.equals(i.getAction()));
             else stopSelf();
             return START_NOT_STICKY;
         }
         if(started)return START_NOT_STICKY;
+        if(closing){stopSelf();return START_NOT_STICKY;}
+        homeOnly=i!=null&&HOME_WIDGET.equals(i.getAction());
         try{
-            if(!Settings.canDrawOverlays(this)||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED||!getSystemService(NotificationManager.class).areNotificationsEnabled())throw new SecurityException();
+            if((!homeOnly&&!Settings.canDrawOverlays(this))||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED||!getSystemService(NotificationManager.class).areNotificationsEnabled())throw new SecurityException();
             prefs=getSharedPreferences("settings",MODE_PRIVATE);
             vehicleId=prefs.getString("activeVehicle","default");
             metres=read("trip");total=read("total");seconds=read("seconds");max=read("max");
             int theme=prefs.getInt(key("theme"),0);baseColour=theme==1?0xff48baff:theme==2?0xffeff3f7:0xffffa51c;
             colours=prefs.getBoolean(key("colourBands"),true);bands=SpeedBands.decode(prefs.getString(key("bands"),""));limit=prefs.getInt(key("limit"),90);alerts=prefs.getBoolean(key("alerts"),false);
             NotificationManager nm=getSystemService(NotificationManager.class);
-            nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Floating speedometer",NotificationManager.IMPORTANCE_LOW));
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Speedometer tracking",NotificationManager.IMPORTANCE_LOW));
             if(nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE)throw new SecurityException("Notification disabled");
             touchLocked=prefs.getBoolean("overlayLocked",false);
             requestedOpacity=Math.max(20,Math.min(100,prefs.getInt("overlayAlpha",85)))/100f;
             Notification note=notification();
             if(Build.VERSION.SDK_INT>=29)startForeground(71,note,android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);else startForeground(71,note);
-            wm=(WindowManager)getSystemService(WINDOW_SERVICE);createWidget();
+            if(homeOnly&&(!SpeedWidget.enabled||MainActivity.isTracking())){shutdown(MainActivity.isTracking());return START_NOT_STICKY;}
+            if(!homeOnly){wm=(WindowManager)getSystemService(WINDOW_SERVICE);createWidget();}
             lm=(LocationManager)getSystemService(LOCATION_SERVICE);
             if(!lm.isProviderEnabled(LocationManager.GPS_PROVIDER))throw new IllegalStateException("GPS disabled");
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,500,0,this,Looper.getMainLooper());
-            started=true;active=this;handler.post(tick);MainActivity.overlayReady(true);
-        }catch(RuntimeException ex){shutdown();MainActivity.overlayReady(false);}
+            started=true;active=this;handler.post(tick);if(!homeOnly)MainActivity.overlayReady(true);
+        }catch(RuntimeException ex){shutdown();if(!homeOnly)MainActivity.overlayReady(false);}
         return START_NOT_STICKY;
     }
     private float effectiveOpacity(){
@@ -85,6 +90,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,FloatingSpeedService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent toggle=PendingIntent.getService(this,touchLocked?4:3,new Intent(this,FloatingSpeedService.class).setAction(touchLocked?UNLOCK:LOCK),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        if(homeOnly)return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_speed).setContentTitle("FW Speedometer").setContentText("Home-screen speed tracking active").setContentIntent(open).addAction(new Notification.Action.Builder(null,"Stop",stop).build()).setOngoing(true).setOnlyAlertOnce(true).build();
         String status=touchLocked?"Locked · touch passes through":"Unlocked · drag to reposition";
         if(touchLocked&&effectiveOpacity()<requestedOpacity)status+=" · opacity limited by Android";
         return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_speed).setContentTitle("FW Speedometer")
@@ -150,7 +156,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private void place(){Point a=area();params.x=Math.round(positionX*a.x);params.y=Math.round(positionY*a.y);}
     private void rememberPosition(){if(prefs!=null)prefs.edit().putFloat("overlayX",positionX).putFloat("overlayY",positionY).apply();}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(widget!=null&&!closing){place();try{wm.updateViewLayout(widget,params);}catch(RuntimeException ignored){}}}
-    private void invalidateFix(){lastStamp=fix=0;last=Double.NaN;if(readout!=null){readout.setText("--");readout.setTextColor(0xffa7b5c7);unit.setTextColor(0xffa7b5c7);}}
+    private void invalidateFix(){lastStamp=fix=0;last=Double.NaN;SpeedWidget.clearFix(this);if(readout!=null){readout.setText("--");readout.setTextColor(0xffa7b5c7);unit.setTextColor(0xffa7b5c7);}}
     @Override public void onProviderEnabled(String provider){}
     @Override public void onProviderDisabled(String provider){invalidateFix();}
     @Override public void onStatusChanged(String provider,int status,Bundle extras){}
@@ -164,17 +170,21 @@ public final class FloatingSpeedService extends Service implements LocationListe
         }
         lastStamp=fix=stamp;last=s;double kmh=s*3.6;max=Math.max(max,kmh);
         int color=colours?bands.colour(Math.round(kmh)):baseColour;
-        readout.setText(Long.toString(Math.round(kmh)));readout.setTextColor(color);unit.setTextColor(color);
+        if(readout!=null){readout.setText(Long.toString(Math.round(kmh)));readout.setTextColor(color);unit.setTextColor(color);}
+        SpeedWidget.sample(this,kmh,color);
         if(alerts&&kmh>limit&&now-lastBeep>3500){lastBeep=now;try{if(tone==null)tone=new ToneGenerator(AudioManager.STREAM_MUSIC,55);tone.startTone(ToneGenerator.TONE_PROP_BEEP,180);}catch(RuntimeException ignored){}}
         if(now-lastSave>10000){lastSave=now;persist();}
     }
     private void persist(){if(started&&prefs!=null)prefs.edit().putString(key("trip"),Double.toString(metres)).putString(key("total"),Double.toString(total)).putString(key("seconds"),Double.toString(seconds)).putString(key("max"),Double.toString(max)).apply();}
-    private void shutdown(){
+    private void shutdown(){shutdown(false);}
+    private void shutdown(boolean keepWidget){
         if(closing)return;closing=true;handler.removeCallbacksAndMessages(null);
         if(lm!=null)lm.removeUpdates(this);persist();rememberPosition();
         if(widget!=null&&wm!=null){try{wm.removeView(widget);}catch(RuntimeException ignored){}}
         widget=null;if(tone!=null){tone.release();tone=null;}
-        if(active==this)active=null;stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
+        if(active==this)active=null;
+        if(!keepWidget&&SpeedWidget.enabled)SpeedWidget.setEnabled(this,false);else if(keepWidget)SpeedWidget.clearFix(this);
+        stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
     }
     @Override public void onDestroy(){shutdown();super.onDestroy();}
 }
