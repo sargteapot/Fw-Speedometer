@@ -42,7 +42,7 @@ public class SpeedWidget extends AppWidgetProvider {
     }
     @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)render(c,id,this instanceof Analogue);}
     @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle options){render(c,id,this instanceof Analogue);}
-    @Override public void onDeleted(Context c,int[] ids){for(int id:ids)taps.remove(id);if(!present(c)&&enabled){setEnabled(c,false);FloatingSpeedService.stopWidgetSession(c);}}
+    @Override public void onDeleted(Context c,int[] ids){for(int id:ids)taps.remove(id);if(!present(c)&&enabled){setEnabled(c,false);if(!SpeedNotice.enabled(c)&&!MainActivity.isTracking())TrackingSwitch.stop(c,false);}}
     @Override public void onReceive(Context c,Intent i){
         if(!TAP.equals(i.getAction())){super.onReceive(c,i);return;}
         int id=i.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,-1);
@@ -50,20 +50,8 @@ public class SpeedWidget extends AppWidgetProvider {
         if(!valid)return;
         long now=SystemClock.elapsedRealtime();Long first=taps.remove(id);
         if(first==null||now-first>650||now-first<0){taps.put(id,now);return;}
-        if(enabled){
-            setPaused(c,true);setEnabled(c,false);FloatingSpeedService.stopWidgetSession(c);MainActivity.closeForWidget();
-            return;
-        }
-        NotificationManager nm=c.getSystemService(NotificationManager.class);
-        NotificationChannel channel=nm.getNotificationChannel(FloatingSpeedService.CHANNEL);
-        if(c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED||!nm.areNotificationsEnabled()||(channel!=null&&channel.getImportance()==NotificationManager.IMPORTANCE_NONE)){
-            Toast.makeText(c,"Open FW Speedometer settings and allow precise location and tracking notifications first.",Toast.LENGTH_LONG).show();return;
-        }
-        if(!c.getSystemService(LocationManager.class).isProviderEnabled(LocationManager.GPS_PROVIDER)){Toast.makeText(c,"Enable GPS first",Toast.LENGTH_LONG).show();return;}
-        setPaused(c,false);setEnabled(c,true);
-        if(FloatingSpeedService.isActive()||MainActivity.isTracking())return;
-        try{c.startForegroundService(new Intent(c,FloatingSpeedService.class).setAction(FloatingSpeedService.HOME_WIDGET));}
-        catch(RuntimeException e){setPaused(c,true);setEnabled(c,false);Toast.makeText(c,"Unable to start GPS. Open FW Speedometer and check permissions.",Toast.LENGTH_LONG).show();}
+        if(TrackingSwitch.active(c))TrackingSwitch.stop(c,true);
+        else TrackingSwitch.startBackground(c);
     }
     private static void render(Context c,int id,boolean analogue){
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.speed_widget);
