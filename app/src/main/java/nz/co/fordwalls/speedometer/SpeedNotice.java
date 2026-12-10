@@ -26,16 +26,18 @@ final class SpeedNotice {
         if(Build.VERSION.SDK_INT>=36){
             try{
                 Notification.Builder.class.getMethod("setRequestPromotedOngoing",boolean.class).invoke(b,true);
-                Notification.Builder.class.getMethod("setShortCriticalText",CharSequence.class).invoke(b,value.replace(" ",""));
+                Notification.Builder.class.getMethod("setShortCriticalText",CharSequence.class).invoke(b,digits);
                 promoted=Boolean.TRUE.equals(NotificationManager.class.getMethod("canPostPromotedNotifications").invoke(c.getSystemService(NotificationManager.class)));
             }catch(ReflectiveOperationException|RuntimeException ignored){}
         }
-        if(!promoted){
+        { // Numeric icon remains useful even if the system declines promotion.
             Bitmap bitmap=Bitmap.createBitmap(72,72,Bitmap.Config.ARGB_8888);
             Canvas canvas=new Canvas(bitmap);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setColor(Color.WHITE);p.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));p.setTextAlign(Paint.Align.CENTER);p.setTextSize(44);
-            float measured=p.measureText(digits);if(measured>68)p.setTextSize(44*68/measured);
-            Paint.FontMetrics fm=p.getFontMetrics();canvas.drawText(digits,36,36-(fm.ascent+fm.descent)/2,p);
+            p.setColor(Color.WHITE);p.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));p.setTextAlign(Paint.Align.CENTER);p.setTextSize(72);
+            Rect bounds=new Rect();p.getTextBounds(digits,0,digits.length(),bounds);
+            float scale=Math.min(68f/Math.max(1,bounds.width()),66f/Math.max(1,bounds.height()));
+            p.setTextSize(72*scale);p.getTextBounds(digits,0,digits.length(),bounds);
+            float advance=p.measureText(digits);canvas.drawText(digits,36+advance/2-(bounds.left+bounds.right)/2f,36-(bounds.top+bounds.bottom)/2f,p);
             b.setSmallIcon(Icon.createWithBitmap(bitmap));
         }
         return b;
