@@ -44,6 +44,7 @@ public class MainActivity extends Activity implements LocationListener {
     private JSONArray vehicles=new JSONArray();
     private int mode, theme, range, limit;
     private boolean awake, night, locked, alerts, autoUpdate, running, checking, colourBands;
+    private long trackingSinceMs;
     private SpeedBands bands=SpeedBands.defaults();
     private double speed=Double.NaN, max=0, metres=0, averageMetres=0, validSeconds=0, prevSpeed=Double.NaN;
     private long tripResetMs,avgResetMs,maxResetMs;
@@ -105,8 +106,8 @@ public class MainActivity extends Activity implements LocationListener {
             refreshControls();
         });
         applyScreen();refreshControls();
-        if(!precise())requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},PERMISSION);
-        handler.postDelayed(()->{if(!isFinishing()&&!isDestroyed()&&running)updater.startup();},1200);
+        if(!SpeedWidget.paused(this)&&!precise())requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},PERMISSION);
+        handler.postDelayed(()->{if(!isFinishing()&&!isDestroyed())updater.startup();},1200);
     }
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private Button button(String s){Button b=new Button(this); b.setText(s);b.setTextSize(12);return b;}
@@ -120,11 +121,11 @@ public class MainActivity extends Activity implements LocationListener {
     private int secondary(){return theme==0?0xffff6262:0xffa7b5c7;}
     private boolean minimalMode(){return !performance&&(mode==2||mode==3);}
     private void refreshControls(){
-        // GONE returns the toolbar space to the speed display. Tapping the dashboard still cycles modes.
+        // GONE returns the toolbar space to the speed display; swipe navigates modes.
         controls.setVisibility(minimalMode()?View.GONE:View.VISIBLE);
         modeBtn.setText(mode==0?"DIGITAL":mode==1?"ANALOGUE":mode==2?"MIN\nDIGITAL":"MIN\nANALOGUE");
         lockBtn.setText(locked?"HOLD TO UNLOCK":"LOCK");
-        modeBtn.setEnabled(!locked); settingsBtn.setEnabled(!locked);vehicleBtn.setEnabled(!locked);performanceBtn.setEnabled(!locked);runBtn.setEnabled(!locked);floatBtn.setEnabled(!locked&&!handingOff);
+        modeBtn.setEnabled(!locked); settingsBtn.setEnabled(!locked);vehicleBtn.setEnabled(!locked);performanceBtn.setEnabled(!locked);runBtn.setEnabled(!locked&&!SpeedWidget.paused(this));floatBtn.setEnabled(!locked&&!handingOff&&!SpeedWidget.paused(this));
         floatBtn.setVisibility(performance?View.GONE:View.VISIBLE);modeBtn.setVisibility(performance?View.GONE:View.VISIBLE);vehicleBtn.setVisibility(performance?View.GONE:View.VISIBLE);settingsBtn.setVisibility(performance?View.GONE:View.VISIBLE);
         runBtn.setVisibility(performance?View.VISIBLE:View.GONE);performanceBtn.setText(performance?"BACK":"TESTS");runBtn.setText(run.active()?"STOP":"ARM");
         for(Button b:new Button[]{modeBtn,lockBtn,settingsBtn,vehicleBtn,performanceBtn,runBtn,floatBtn}){
@@ -143,7 +144,7 @@ public class MainActivity extends Activity implements LocationListener {
         d.addState(new int[]{},controlFace(0xff161e26,0xff141c23,selected?0xff68604c:0xff222c35));return d;
     }
     private void applyScreen(){
-        if(awake)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if(awake&&!SpeedWidget.paused(this))getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         WindowManager.LayoutParams p=getWindow().getAttributes(); p.screenBrightness=night?0.18f:-1f; getWindow().setAttributes(p);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
     }
@@ -164,6 +165,25 @@ public class MainActivity extends Activity implements LocationListener {
             save();dash.invalidate();
         }).show();
     }
+    private void toggleTracking(){
+        if(locked||performance||handingOff)return;
+        boolean paused=SpeedWidget.paused(this);
+        if(!paused){
+            SpeedWidget.setPaused(this,true);running=false;handler.removeCallbacks(tick);
+            if(lm!=null)lm.removeUpdates(this);
+            if(tone!=null){tone.release();tone=null;}
+            save();invalidateFix("Tracking paused · double tap to resume");
+            SpeedWidget.setEnabled(this,false);FloatingSpeedService.stopWidgetSession(this);
+            stopService(new Intent(this,FloatingSpeedService.class));
+        }else{
+            if(!precise()){requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},PERMISSION);return;}
+            SpeedWidget.setPaused(this,false);
+            if(SpeedWidget.present(this)&&SpeedWidget.notificationsAllowed(this))SpeedWidget.setEnabled(this,true);
+            running=true;startGPS();handler.removeCallbacks(tick);handler.post(tick);
+        }
+        applyScreen();refreshControls();
+        Toast.makeText(this,paused?"Tracking resumed":"Tracking paused",Toast.LENGTH_SHORT).show();
+    }
     private boolean precise(){return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;}
     @Override protected void onResume(){
         super.onResume();
@@ -171,13 +191,15 @@ public class MainActivity extends Activity implements LocationListener {
             FloatingSpeedService.stopForActivity();stopService(new Intent(this,FloatingSpeedService.class));
             handingOff=false;loadVehicles();refreshControls();
         }
-        running=true;startGPS();handler.removeCallbacks(tick);handler.post(tick);
+        running=!SpeedWidget.paused(this);handler.removeCallbacks(tick);
+        if(running){startGPS();handler.post(tick);}else{if(lm!=null)lm.removeUpdates(this);invalidateFix("Tracking paused · double tap to resume");}
+        applyScreen();refreshControls();
     }
     @Override protected void onPause(){
         running=false;handler.removeCallbacks(tick);if(lm!=null)lm.removeUpdates(this);invalidateFix("GPS paused");
         if(!handingOff){
             save();
-            if(SpeedWidget.enabled&&!isFinishing()){
+            if(SpeedWidget.enabled&&!SpeedWidget.paused(this)&&!isFinishing()){
                 handingOff=true;
                 try{startForegroundService(new Intent(this,FloatingSpeedService.class).setAction(FloatingSpeedService.HOME_WIDGET));}
                 catch(RuntimeException e){handingOff=false;SpeedWidget.setEnabled(this,false);}
@@ -188,6 +210,8 @@ public class MainActivity extends Activity implements LocationListener {
     @Override protected void onDestroy(){if(tone!=null)tone.release();if(pendingOverlay.get()==this)pendingOverlay.clear();if(current.get()==this)current.clear();super.onDestroy();}
     @Override public void onRequestPermissionsResult(int req,String[] permissions,int[] results){super.onRequestPermissionsResult(req,permissions,results);if(req==PERMISSION && running)startGPS();}
     private void startGPS(){
+        if(!running||SpeedWidget.paused(this))return;
+        trackingSinceMs=SystemClock.elapsedRealtime();
         if(!precise()){invalidateFix("Precise location required");return;}
         try{
             lm.removeUpdates(this);
@@ -201,8 +225,9 @@ public class MainActivity extends Activity implements LocationListener {
     @Override public void onProviderDisabled(String provider){invalidateFix("GPS disabled");}
     @Override public void onStatusChanged(String provider,int status,Bundle extras){}
     @Override public void onLocationChanged(Location l){
-        if(!running||handingOff)return;
+        if(!running||handingOff||SpeedWidget.paused(this))return;
         long now=SystemClock.elapsedRealtime(), stamp=l.getElapsedRealtimeNanos()/1000000;
+        if(stamp<trackingSinceMs)return;
         if(now-stamp>STALE || stamp>now+1000 || !l.hasSpeed() || !l.hasAccuracy() || l.getAccuracy()>40 || (l.hasSpeedAccuracy() && l.getSpeedAccuracyMetersPerSecond()>2.5f) || !Float.isFinite(l.getSpeed()) || l.getSpeed()<0){
             invalidateFix("GPS speed uncertain");return;
         }
@@ -234,7 +259,7 @@ public class MainActivity extends Activity implements LocationListener {
             .putFloat("metres",(float)metres).putFloat("seconds",(float)validSeconds).putFloat("max",(float)max).apply();
     }
     private void overlaySettings(){
-        if(locked||handingOff)return;
+        if(locked||handingOff||SpeedWidget.paused(this))return;
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(18),dp(8),dp(18),dp(8));
         addLabel(body,"Floating speed display over other apps. Drag to position while unlocked, then tap Lock in the notification to let touches pass through. Use the notification to unlock, stop or return here. Android may reduce opacity while locked. Adjust while parked.");
         CheckBox startLocked=check(body,"Start locked (touch passes through)",prefs.getBoolean("overlayLocked",false));
@@ -272,7 +297,7 @@ public class MainActivity extends Activity implements LocationListener {
         MainActivity a=pendingOverlay.get();pendingOverlay.clear();
         if(a==null||a.isFinishing()||a.isDestroyed())return;
         if(success){a.moveTaskToBack(true);}
-        else{a.handingOff=false;a.running=true;a.startGPS();a.handler.removeCallbacks(a.tick);a.handler.post(a.tick);a.refreshControls();Toast.makeText(a,"Unable to start floating speedometer",Toast.LENGTH_LONG).show();}
+        else{a.handingOff=false;a.running=!SpeedWidget.paused(a);a.handler.removeCallbacks(a.tick);if(a.running){a.startGPS();a.handler.post(a.tick);}a.refreshControls();Toast.makeText(a,"Unable to start floating speedometer",Toast.LENGTH_LONG).show();}
     }
     private JSONObject newVehicle(String id,String name,boolean useMiles){
         JSONObject o=new JSONObject();try{o.put("id",id);o.put("name",name);o.put("miles",useMiles);}catch(JSONException e){throw new IllegalStateException(e);}return o;
@@ -373,7 +398,7 @@ public class MainActivity extends Activity implements LocationListener {
                 boolean imperial=pos==1;if(imperial!=prior[0]){try{int entered=Integer.parseInt(warning.getText().toString());if(entered!=SpeedBands.shown(canonicalWarning[0],prior[0]))canonicalWarning[0]=SpeedBands.canonical(entered,prior[0]);warning.setText(Integer.toString(SpeedBands.shown(canonicalWarning[0],imperial)));}catch(NumberFormatException ignored){}prior[0]=imperial;}refreshRanges.run();
             }
         });
-        LinearLayout tracking=settingSection(body,"Tracking & widgets","Double tap either home widget to start or stop GPS.");
+        LinearLayout tracking=settingSection(body,"Tracking & widgets","Double tap the speed display or either home widget to start or stop GPS. Paused tracking stays off when the app is reopened.");
         settingButton(tracking,"Reset trip distance").setOnClickListener(v->resetStatistic(0));
         settingButton(tracking,"Reset maximum speed").setOnClickListener(v->resetStatistic(1));
         settingButton(tracking,"Reset average speed").setOnClickListener(v->resetStatistic(2));
@@ -448,8 +473,8 @@ public class MainActivity extends Activity implements LocationListener {
     private class Dashboard extends View {
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         final String[] bits={"abcdef","bc","abdeg","abcdg","bcfg","acdfg","acdefg","abc","abcdefg","abcdfg"};
-        private float downX,downY;private boolean moved,cancelled;private long downTime;private int pressedStat=-1;
-        Dashboard(){super(MainActivity.this);setContentDescription("GPS speedometer. Swipe left or right to change display. Tap trip, maximum or average on a full dashboard to reset that statistic.");setFocusable(true);setClickable(true);}
+        private float downX,downY,tapX,tapY;private boolean moved,cancelled;private long downTime,lastTap;private int pressedStat=-1;
+        Dashboard(){super(MainActivity.this);setContentDescription("GPS speedometer. Swipe left or right to change display. Double tap speed to pause or resume GPS. Tap trip, maximum or average on a full dashboard to reset that statistic.");setFocusable(true);setClickable(true);}
         private int statisticAt(float x,float y){
             if(performance||minimalMode()||locked)return -1;
             float w=getWidth(),h=getHeight();if(w<=0||h<=0||x<0||x>=w)return -1;
@@ -460,18 +485,23 @@ public class MainActivity extends Activity implements LocationListener {
         @Override public boolean onTouchEvent(MotionEvent event){
             switch(event.getActionMasked()){
                 case MotionEvent.ACTION_DOWN:downX=event.getX();downY=event.getY();downTime=event.getEventTime();moved=false;cancelled=false;pressedStat=-1;return true;
-                case MotionEvent.ACTION_POINTER_DOWN:cancelled=true;return true;
+                case MotionEvent.ACTION_POINTER_DOWN:cancelled=true;lastTap=0;return true;
                 case MotionEvent.ACTION_MOVE:if(Math.hypot(event.getX()-downX,event.getY()-downY)>ViewConfiguration.get(MainActivity.this).getScaledTouchSlop())moved=true;return true;
-                case MotionEvent.ACTION_CANCEL:cancelled=true;pressedStat=-1;return true;
+                case MotionEvent.ACTION_CANCEL:cancelled=true;pressedStat=-1;lastTap=0;return true;
                 case MotionEvent.ACTION_UP:
                     if(cancelled)return true;
                     float dx=event.getX()-downX,dy=event.getY()-downY;
-                    if(Math.abs(dx)>=Math.max(dp(45),getWidth()*.09f)&&Math.abs(dx)>Math.abs(dy)*1.25f){cycle(dx<0?1:-1);return true;}
+                    if(Math.abs(dx)>=Math.max(dp(45),getWidth()*.09f)&&Math.abs(dx)>Math.abs(dy)*1.25f){lastTap=0;cycle(dx<0?1:-1);return true;}
                     if(!moved&&Math.hypot(dx,dy)<=ViewConfiguration.get(MainActivity.this).getScaledTouchSlop()){
                         if(locked&&minimalMode()&&event.getEventTime()-downTime>=ViewConfiguration.getLongPressTimeout()){locked=false;refreshControls();return true;}
                         int first=statisticAt(downX,downY),last=statisticAt(event.getX(),event.getY());
-                        if(first>=0&&first==last){pressedStat=first;performClick();}
-                    }
+                        if(first>=0&&first==last){lastTap=0;pressedStat=first;performClick();}
+                        else if(first<0&&last<0&&!locked&&!performance&&event.getEventTime()-downTime<ViewConfiguration.getLongPressTimeout()){
+                            long now=event.getEventTime();
+                            if(lastTap>0&&now-lastTap<=650&&Math.hypot(downX-tapX,downY-tapY)<=dp(64)){lastTap=0;toggleTracking();}
+                            else{lastTap=now;tapX=downX;tapY=downY;}
+                        }else lastTap=0;
+                    }else lastTap=0;
                     return true;
                 default:return true;
             }
