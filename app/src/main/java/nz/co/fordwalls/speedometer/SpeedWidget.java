@@ -88,7 +88,8 @@ public class SpeedWidget extends AppWidgetProvider {
             float scale=Math.min(w,h)/320f;
             c.translate(w/2f,h/2f);c.scale(scale,scale);
             float cx=0,cy=-3,r=151;
-            int maximum=SpeedBands.dialMax(demo?200:pref.getInt(key+"range",200),mph);
+            int normalMaximum=SpeedBands.dialMax(pref.getInt(key+"range",200),mph);
+            int maximum=demo?DemoSession.dialMaximum(normalMaximum,mph):normalMaximum;
             p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(5);p.setColor(0xff46535e);
             c.drawArc(cx-r,cy-r,cx+r,cy+r,145,250,false,p);
             if(visible&&Double.isFinite(shown)){p.setColor(active);c.drawArc(cx-r,cy-r,cx+r,cy+r,145,(float)(250*Math.min(shown,maximum)/maximum),false,p);}
