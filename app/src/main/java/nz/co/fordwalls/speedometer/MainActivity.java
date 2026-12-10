@@ -472,7 +472,7 @@ public class MainActivity extends Activity implements LocationListener {
 
     private class Dashboard extends View {
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-        final String[] bits={"abcdef","bc","abdeg","abcdg","bcfg","acdfg","acdefg","abc","abcdefg","abcdfg"};
+        final SegmentDisplay segmentDisplay=new SegmentDisplay();
         private float downX,downY,tapX,tapY;private boolean moved,cancelled;private long downTime,lastTap;private int pressedStat=-1;
         Dashboard(){super(MainActivity.this);setContentDescription("GPS speedometer. Swipe left or right to change display. Double tap speed to pause or resume GPS. Tap trip, maximum or average on a full dashboard to reset that statistic.");setFocusable(true);setClickable(true);}
         private int statisticAt(float x,float y){
@@ -508,38 +508,14 @@ public class MainActivity extends Activity implements LocationListener {
         }
         @Override public boolean performClick(){super.performClick();int stat=pressedStat;pressedStat=-1;if(stat>=0)resetStatistic(stat);return true;}
         void text(Canvas c,String s,float x,float y,float size,int color,boolean bold){
-            p.setStyle(Paint.Style.FILL);p.setColor(color);p.setTextSize(size);p.setTextAlign(Paint.Align.CENTER);p.setTypeface(bold?Typeface.create("sans-serif-medium",Typeface.BOLD):Typeface.create("sans-serif",Typeface.NORMAL));c.drawText(s,x,y,p);
+            p.setStyle(Paint.Style.FILL);p.setColor(color);p.setTextSize(size);p.setTextAlign(Paint.Align.CENTER);p.setTypeface(bold?Typeface.create("sans-serif-medium",Typeface.BOLD):Typeface.create("sans-serif",Typeface.NORMAL));segmentDisplay.mixed(c,s,x,y,p,color);
         }
         void line(Canvas c,float x,float y,float xx,float yy,int col,float width){p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(width);p.setColor(col);c.drawLine(x,y,xx,yy,p);p.setStyle(Paint.Style.FILL);}
         int blend(int a,int b,float f){
             return Color.rgb(Math.round(Color.red(a)+(Color.red(b)-Color.red(a))*f),Math.round(Color.green(a)+(Color.green(b)-Color.green(a))*f),Math.round(Color.blue(a)+(Color.blue(b)-Color.blue(a))*f));
         }
         void segments(Canvas c,String value,float cx,float cy,float width,float height,int col){
-            int n=value.length();
-            // Two-digit baseline avoids enormous single-digit zero and keeps speed legible.
-            int slots=Math.max(2,n);
-            float digit=Math.min(width/(slots*.64f+(slots-1)*.11f),height);
-            float dw=digit*.64f,gap=digit*.11f, t=digit*.098f, g=digit*.014f;
-            float start=cx-(n*dw+(n-1)*gap)/2,y=cy-digit/2;
-            for(int i=0;i<n;i++){
-                char ch=value.charAt(i);String on=ch=='-'?"g":bits[ch-'0'];float x=start+i*(dw+gap);
-                float a=x+t*.5f+g,b=x+dw-t*.5f-g,top=y+t/2,mid=y+digit/2,bot=y+digit-t/2;
-                float left=x+t/2,right=x+dw-t/2;
-                float[][] xy={{a,top,b,top},{right,top+g+t*.46f,right,mid-g-t*.46f},{right,mid+g+t*.46f,right,bot-g-t*.46f},{a,bot,b,bot},{left,mid+g+t*.46f,left,bot-g-t*.46f},{left,top+g+t*.46f,left,mid-g-t*.46f},{a,mid,b,mid}};
-                for(int j=0;j<7;j++)if(on.indexOf((char)('a'+j))<0)segment(c,xy[j],t,0xff152027,false);
-                for(int j=0;j<7;j++)if(on.indexOf((char)('a'+j))>=0)segment(c,xy[j],t,col,true);
-            }
-        }
-        void segment(Canvas c,float[] s,float t,int col,boolean lit){
-            float dx=s[2]-s[0],dy=s[3]-s[1],len=(float)Math.hypot(dx,dy);if(len<=0)return;
-            float ux=dx/len,uy=dy/len,nx=-uy*t/2,ny=ux*t/2,tip=Math.min(t*.48f,len*.25f);
-            Path path=new Path();path.moveTo(s[0],s[1]);path.lineTo(s[0]+ux*tip+nx,s[1]+uy*tip+ny);path.lineTo(s[2]-ux*tip+nx,s[3]-uy*tip+ny);path.lineTo(s[2],s[3]);path.lineTo(s[2]-ux*tip-nx,s[3]-uy*tip-ny);path.lineTo(s[0]+ux*tip-nx,s[1]+uy*tip-ny);path.close();
-            p.setStyle(Paint.Style.FILL);p.setPathEffect(new CornerPathEffect(t*.25f));
-            if(lit){
-                p.setShader(new LinearGradient(s[0]-nx,s[1]-ny,s[0]+nx,s[1]+ny,new int[]{blend(col,Color.WHITE,.07f),col,blend(col,Color.BLACK,.07f)},null,Shader.TileMode.CLAMP));
-                c.drawPath(path,p);p.setShader(null);
-            }else{p.setColor(col);c.drawPath(path,p);}
-            p.setPathEffect(null);
+            segmentDisplay.draw(c,value,cx,cy,width,height,col,Math.max(2,value.length()));
         }
         void panel(Canvas c,RectF r,float radius,int border){
             p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(r.left,r.top,r.left,r.bottom,new int[]{0xff141c23,0xff10171d,0xff0e151a},null,Shader.TileMode.CLAMP));
@@ -550,7 +526,7 @@ public class MainActivity extends Activity implements LocationListener {
             panel(c,r,Math.min(dp(22),r.height()*.40f),0xff222c35);
             float labelSize=Math.min(fs*.59f,h*.22f),valSize=Math.min(fs,h*.37f);
             text(c,label,x+w/2,y+h*.33f,labelSize,0xffaebac6,false);
-            p.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));p.setTextSize(valSize);float measured=p.measureText(value);
+            p.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));p.setTextSize(valSize);float measured=segmentDisplay.measure(value,p,valSize*.82f);
             if(measured>w-gap*4)valSize*=Math.max(.25f,(w-gap*4)/measured);
             text(c,value,x+w/2,y+h*.75f,valSize,0xffe4edf5,true);
             
