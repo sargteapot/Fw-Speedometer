@@ -28,7 +28,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private LocationManager lm;
     private String vehicleId;
     private double metres,total,averageMetres,seconds,max,last=Double.NaN;
-    private long lastStamp=0,fix=0,lastSave=0,lastBeep=0;
+    private long lastStamp=0,fix=0,lastSave=0,lastBeep=0,trackingSinceMs;
     private int baseColour,limit;
     private boolean colours,alerts,started,closing,touchLocked,homeOnly,mph;
     private float requestedOpacity;
@@ -37,6 +37,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private float positionX,positionY;
     private final Runnable tick=new Runnable(){public void run(){
         if(closing)return;
+        if(SpeedWidget.paused(FloatingSpeedService.this)){shutdown();return;}
         if((!homeOnly&&!Settings.canDrawOverlays(FloatingSpeedService.this))||(homeOnly&&(!SpeedWidget.enabled||!SpeedWidget.present(FloatingSpeedService.this)))||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){shutdown();return;}
         NotificationManager nm=getSystemService(NotificationManager.class);
         if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL)==null||nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE){shutdown();return;}
@@ -48,7 +49,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     static void stopWidgetSession(Context c){if(active!=null)active.shutdown();}
     @Override public IBinder onBind(Intent i){return null;}
     @Override public int onStartCommand(Intent i,int flags,int startId){
-        if(i!=null&&STOP.equals(i.getAction())){boolean close=SpeedWidget.enabled;shutdown();if(close)MainActivity.closeForWidget();return START_NOT_STICKY;}
+        if(i!=null&&STOP.equals(i.getAction())){boolean close=SpeedWidget.enabled;SpeedWidget.setPaused(this,true);shutdown();if(close)MainActivity.closeForWidget();return START_NOT_STICKY;}
         if(i!=null&&(LOCK.equals(i.getAction())||UNLOCK.equals(i.getAction()))){
             if(started&&!closing)setTouchLocked(LOCK.equals(i.getAction()));
             else stopSelf();
@@ -71,11 +72,12 @@ public final class FloatingSpeedService extends Service implements LocationListe
             requestedOpacity=Math.max(20,Math.min(100,prefs.getInt("overlayAlpha",85)))/100f;
             Notification note=notification();
             if(Build.VERSION.SDK_INT>=29)startForeground(71,note,android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);else startForeground(71,note);
+            if(SpeedWidget.paused(this)){shutdown();return START_NOT_STICKY;}
             if(homeOnly&&(!SpeedWidget.enabled||MainActivity.isTracking())){shutdown(MainActivity.isTracking());return START_NOT_STICKY;}
             if(!homeOnly){wm=(WindowManager)getSystemService(WINDOW_SERVICE);createWidget();}
             lm=(LocationManager)getSystemService(LOCATION_SERVICE);
             if(!lm.isProviderEnabled(LocationManager.GPS_PROVIDER))throw new IllegalStateException("GPS disabled");
-            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,500,0,this,Looper.getMainLooper());
+            trackingSinceMs=SystemClock.elapsedRealtime();lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,500,0,this,Looper.getMainLooper());
             started=true;active=this;handler.post(tick);if(!homeOnly)MainActivity.overlayReady(true);
         }catch(RuntimeException ex){shutdown();if(!homeOnly)MainActivity.overlayReady(false);}
         return START_NOT_STICKY;
@@ -161,8 +163,9 @@ public final class FloatingSpeedService extends Service implements LocationListe
     @Override public void onProviderDisabled(String provider){invalidateFix();}
     @Override public void onStatusChanged(String provider,int status,Bundle extras){}
     @Override public void onLocationChanged(Location l){
-        if(!started||closing)return;
+        if(!started||closing||SpeedWidget.paused(this))return;
         long now=SystemClock.elapsedRealtime(),stamp=l.getElapsedRealtimeNanos()/1000000;
+        if(stamp<trackingSinceMs)return;
         if(now-stamp>5000||stamp>now+1000||!l.hasSpeed()||!l.hasAccuracy()||l.getAccuracy()>40||(l.hasSpeedAccuracy()&&l.getSpeedAccuracyMetersPerSecond()>2.5f)||!Float.isFinite(l.getSpeed())||l.getSpeed()<0){invalidateFix();return;}
         double s=l.getSpeed();if(s<.45)s=0;
         if(lastStamp>0&&stamp>lastStamp&&stamp-lastStamp<=5000&&Double.isFinite(last)){
