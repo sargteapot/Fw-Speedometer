@@ -31,6 +31,9 @@ public class MainActivity extends Activity implements LocationListener {
     private LinearLayout controls;
     private Button modeBtn, lockBtn, settingsBtn, vehicleBtn, performanceBtn, runBtn, floatBtn;
     private boolean handingOff=false;
+    private static java.lang.ref.WeakReference<MainActivity> current=new java.lang.ref.WeakReference<>(null);
+    static boolean isTracking(){MainActivity a=current.get();return a!=null&&a.running&&!a.handingOff&&!a.isFinishing();}
+    static void closeForWidget(){MainActivity a=current.get();if(a==null||a.isDestroyed()||a.isFinishing())return;if(a.running&&!a.handingOff){a.running=false;a.handler.removeCallbacks(a.tick);if(a.lm!=null)a.lm.removeUpdates(a);a.save();}a.handingOff=true;a.finishAndRemoveTask();}
     private static java.lang.ref.WeakReference<MainActivity> pendingOverlay=new java.lang.ref.WeakReference<>(null);
     private boolean performance=false;
     private final PerformanceRun run=new PerformanceRun();
@@ -56,6 +59,7 @@ public class MainActivity extends Activity implements LocationListener {
     }};
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        current=new java.lang.ref.WeakReference<>(this);
         prefs=getSharedPreferences("settings",MODE_PRIVATE);
         updater=new AppUpdater(this,this::preUpdateBackup);
         mode=prefs.getInt("mode",0); theme=prefs.getInt("theme",0); range=normaliseRange(prefs.getInt("range",200));
@@ -157,8 +161,19 @@ public class MainActivity extends Activity implements LocationListener {
         }
         running=true;startGPS();handler.removeCallbacks(tick);handler.post(tick);
     }
-    @Override protected void onPause(){running=false;handler.removeCallbacks(tick);if(lm!=null)lm.removeUpdates(this);invalidateFix("GPS paused");if(!handingOff)save();super.onPause();}
-    @Override protected void onDestroy(){if(tone!=null)tone.release();if(pendingOverlay.get()==this)pendingOverlay.clear();super.onDestroy();}
+    @Override protected void onPause(){
+        running=false;handler.removeCallbacks(tick);if(lm!=null)lm.removeUpdates(this);invalidateFix("GPS paused");
+        if(!handingOff){
+            save();
+            if(SpeedWidget.enabled&&!isFinishing()){
+                handingOff=true;
+                try{startForegroundService(new Intent(this,FloatingSpeedService.class).setAction(FloatingSpeedService.HOME_WIDGET));}
+                catch(RuntimeException e){handingOff=false;SpeedWidget.setEnabled(this,false);}
+            }else if(isFinishing()&&SpeedWidget.enabled)SpeedWidget.setEnabled(this,false);
+        }
+        super.onPause();
+    }
+    @Override protected void onDestroy(){if(tone!=null)tone.release();if(pendingOverlay.get()==this)pendingOverlay.clear();if(current.get()==this)current.clear();super.onDestroy();}
     @Override public void onRequestPermissionsResult(int req,String[] permissions,int[] results){super.onRequestPermissionsResult(req,permissions,results);if(req==PERMISSION && running)startGPS();}
     private void startGPS(){
         if(!precise()){invalidateFix("Precise location required");return;}
@@ -169,7 +184,7 @@ public class MainActivity extends Activity implements LocationListener {
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,500,0,this,Looper.getMainLooper());
         }catch(SecurityException|IllegalArgumentException e){invalidateFix("GPS unavailable");}
     }
-    private void invalidateFix(String status){if(run.active()){run.invalidate(status);if(runBtn!=null)refreshControls();}speed=Double.NaN;prevSpeed=Double.NaN;prevMs=0;fixMs=0;accuracy=Float.NaN;altitude=Double.NaN;bearing=Float.NaN;gps=status;if(dash!=null)dash.invalidate();}
+    private void invalidateFix(String status){if(run.active()){run.invalidate(status);if(runBtn!=null)refreshControls();}speed=Double.NaN;prevSpeed=Double.NaN;prevMs=0;fixMs=0;accuracy=Float.NaN;altitude=Double.NaN;bearing=Float.NaN;gps=status;SpeedWidget.clearFix(this);if(dash!=null)dash.invalidate();}
     @Override public void onProviderEnabled(String provider){if(running)startGPS();}
     @Override public void onProviderDisabled(String provider){invalidateFix("GPS disabled");}
     @Override public void onStatusChanged(String provider,int status,Bundle extras){}
@@ -194,7 +209,7 @@ public class MainActivity extends Activity implements LocationListener {
             lastBeep=now;try{if(tone==null)tone=new ToneGenerator(AudioManager.STREAM_MUSIC,55);tone.startTone(ToneGenerator.TONE_PROP_BEEP,180);}catch(RuntimeException ignored){}
         }
         if(now-lastSave>10000){lastSave=now;save();}
-        dash.invalidate();
+        SpeedWidget.sample(this,speed,speedColour());dash.invalidate();
     }
     private void save(){
         saveVehicle();
@@ -316,6 +331,8 @@ public class MainActivity extends Activity implements LocationListener {
         editBands.setOnClickListener(v->editBands(draft,visual));
         Button reset=button("RESET TRIP / MAX / AVERAGE");body.addView(reset);
         reset.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Reset trip statistics?").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,w)->{metres=0;validSeconds=0;max=Double.isFinite(speed)?speed:0;prevMs=0;save();dash.invalidate();}).show());
+        Button widgetPermission=button("WIDGET NOTIFICATIONS");body.addView(widgetPermission);widgetPermission.setOnClickListener(v->{if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFICATION_PERMISSION);else startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));});
+        addLabel(body,"Home screen: add the digital or analogue FW Speedometer widget. Double tap to start or stop both widgets. Tracking uses a visible notification; precise GPS and notifications must be enabled.");
         Button permission=button("LOCATION SETTINGS");body.addView(permission);permission.setOnClickListener(v->{if(!precise())requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},PERMISSION);else startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS));});
         Button updates=button("CHECK FOR UPDATE");body.addView(updates);updates.setOnClickListener(v->checkUpdate(true));
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
