@@ -80,7 +80,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
             nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Speedometer tracking",NotificationManager.IMPORTANCE_LOW));
             if(nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE)throw new SecurityException("Notification disabled");
             touchLocked=prefs.getBoolean("overlayLocked",false);
-            requestedOpacity=Math.max(20,Math.min(100,prefs.getInt("overlayAlpha",85)))/100f;
+            requestedOpacity=OverlayOpacity.requested(prefs.getInt("overlayAlpha",85));
             Notification note=notification();
             if(Build.VERSION.SDK_INT>=29)startForeground(71,note,android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);else startForeground(71,note);
             if(SpeedWidget.paused(this)){shutdown();TrackingSwitch.startingFinished(this,false);return START_NOT_STICKY;}
@@ -100,7 +100,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
             vehicleId=prefs.getString("activeVehicle","default");int theme=prefs.getInt(key("theme"),0);
             baseColour=theme==1?0xff48baff:theme==2?0xffeff3f7:0xffffa51c;
             colours=prefs.getBoolean(key("colourBands"),true);bands=SpeedBands.decode(prefs.getString(key("bands"),""));
-            touchLocked=prefs.getBoolean("overlayLocked",false);requestedOpacity=Math.max(20,Math.min(100,prefs.getInt("overlayAlpha",85)))/100f;
+            touchLocked=prefs.getBoolean("overlayLocked",false);requestedOpacity=OverlayOpacity.requested(prefs.getInt("overlayAlpha",85));
             NotificationManager nm=getSystemService(NotificationManager.class);
             nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Speedometer tracking",NotificationManager.IMPORTANCE_LOW));
             Notification note=demoNotification();
@@ -128,12 +128,13 @@ public final class FloatingSpeedService extends Service implements LocationListe
         if(now-demoNoticeAt>=1000){demoNoticeAt=now;try{getSystemService(NotificationManager.class).notify(71,demoNotification());}catch(RuntimeException ignored){}}
         handler.postDelayed(tick,50);
     }
-    private float effectiveOpacity(){
-        if(!touchLocked||Build.VERSION.SDK_INT<31)return requestedOpacity;
+    private float windowOpacity(){
+        if(!touchLocked||Build.VERSION.SDK_INT<31)return 1f;
         android.hardware.input.InputManager input=getSystemService(android.hardware.input.InputManager.class);
         float maximum=input!=null?input.getMaximumObscuringOpacityForTouch():.8f;
-        return Math.min(requestedOpacity,maximum);
+        return OverlayOpacity.window(true,maximum);
     }
+    private float effectiveOpacity(){return OverlayOpacity.visible(requestedOpacity,windowOpacity());}
     private Notification notification(){
         if(demoOnly)return demoNotification();
         PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
@@ -157,10 +158,13 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private void applyTouchFlags(){
         if(touchLocked)params.flags|=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         else params.flags&=~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        params.alpha=effectiveOpacity();
+        // Separate system touch-through opacity from the user's visual preference.
+        params.alpha=windowOpacity();
+        if(widget!=null)widget.setAlpha(OverlayOpacity.content(requestedOpacity,params.alpha));
     }
     private void setTouchLocked(boolean value){
         if(widget==null||closing)return;
+        requestedOpacity=OverlayOpacity.requested(prefs.getInt("overlayAlpha",85));
         touchLocked=value;
         if(value)hideAdjustments();
         applyTouchFlags();
@@ -258,7 +262,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         });
         transparency.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar b){}
-            public void onProgressChanged(SeekBar b,int progress,boolean user){if(!user||closing||touchLocked)return;requestedOpacity=(100-progress)/100f;alphaLabel.setText("Transparency · "+progress+"%");applyTouchFlags();try{wm.updateViewLayout(widget,params);}catch(RuntimeException e){shutdown();return;}prefs.edit().putInt("overlayAlpha",100-progress).apply();}
+            public void onProgressChanged(SeekBar b,int progress,boolean user){if(!user||closing||touchLocked)return;requestedOpacity=OverlayOpacity.requested(100-progress);prefs.edit().putInt("overlayAlpha",100-progress).apply();alphaLabel.setText("Transparency · "+progress+"%");applyTouchFlags();try{wm.updateViewLayout(widget,params);}catch(RuntimeException e){shutdown();return;}}
             public void onStopTrackingTouch(SeekBar b){}
         });
         adjustParams=new WindowManager.LayoutParams(Math.min(dp(190),screen.x),Math.min(dp(156),screen.y),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
@@ -279,7 +283,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     }
     private void place(){Point a=area();params.x=Math.round(positionX*a.x);params.y=Math.round(positionY*a.y);}
     private void rememberPosition(){if(prefs!=null)prefs.edit().putFloat("overlayX",positionX).putFloat("overlayY",positionY).apply();}
-    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);hideAdjustments();if(widget!=null&&!closing){place();try{wm.updateViewLayout(widget,params);}catch(RuntimeException ignored){}}}
+    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);hideAdjustments();if(widget!=null&&!closing){place();applyTouchFlags();try{wm.updateViewLayout(widget,params);}catch(RuntimeException ignored){}}}
     private void invalidateFix(){lastStamp=fix=0;last=Double.NaN;SpeedWidget.clearFix(this);if(readout!=null){readout.setReading("--",0xffa7b5c7);unit.setTextColor(0xffa7b5c7);}publishSpeedNotice();}
     @Override public void onProviderEnabled(String provider){}
     @Override public void onProviderDisabled(String provider){invalidateFix();}
