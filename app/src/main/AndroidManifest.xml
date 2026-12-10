@@ -10,6 +10,14 @@
     <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
     <application android:label="FW Speedometer" android:icon="@mipmap/fw_speedo" android:roundIcon="@mipmap/fw_speedo" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false">
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths"/></provider>
+        <receiver android:name=".SpeedWidget$Digital" android:exported="false" android:label="FW Speedometer · Digital">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_digital"/>
+        </receiver>
+        <receiver android:name=".SpeedWidget$Analogue" android:exported="false" android:label="FW Speedometer · Analogue">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_analogue"/>
+        </receiver>
         <service android:name=".FloatingSpeedService" android:exported="false" android:foregroundServiceType="location"/>
         <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="fullSensor" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
