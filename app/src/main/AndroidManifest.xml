@@ -19,6 +19,12 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_analogue"/>
         </receiver>
+        <activity android:name=".ResumeTrackingActivity" android:exported="false" android:excludeFromRecents="true"/>
+        <service android:name=".TrackingTile" android:exported="true" android:label="FW Speedometer" android:icon="@drawable/ic_speed" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true"/>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>
+        </service>
         <receiver android:name=".SpeedNotice$PauseReceiver" android:exported="false"/>
         <service android:name=".FloatingSpeedService" android:exported="false" android:foregroundServiceType="location"/>
         <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="fullSensor" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize">
