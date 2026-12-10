@@ -97,7 +97,7 @@ public class SpeedWidget extends AppWidgetProvider {
                 double a=Math.toRadians(145+250*n/(double)maximum);float x=(float)Math.cos(a),y=(float)Math.sin(a);
                 int level=DialTicks.size(n,maximum,pref.getBoolean("offsetTicks",false));boolean major=level==3;
                 p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(major?3:level==2?2.1f:1.3f);p.setColor(major?0xffe3eaf0:level==2?0xffa7b5c7:0xff62717e);float inner=major?.79f:level==2?.85f:.89f;c.drawLine(cx+x*r*inner,cy+y*r*inner,cx+x*r*.95f,cy+y*r*.95f,p);
-                if(major)label(c,p,Integer.toString(n),cx+x*r*.73f,cy+y*r*.73f+7,20,0xffe3eaf0);
+                if(major)label(c,p,Integer.toString(n),cx+x*r*.64f,cy+y*r*.64f+8,23,0xffe3eaf0);
             }
             if(visible&&Double.isFinite(shown)){
                 double a=Math.toRadians(145+250*Math.min(shown,maximum)/maximum);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(5);p.setColor(active);c.drawLine(cx,cy,cx+(float)Math.cos(a)*r*.79f,cy+(float)Math.sin(a)*r*.79f,p);
