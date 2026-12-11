@@ -29,7 +29,8 @@ public class MainActivity extends Activity implements LocationListener {
     private Dashboard dash;
     private AppUpdater updater;
     private LinearLayout controls;
-    private Button modeBtn, lockBtn, settingsBtn, vehicleBtn, performanceBtn, runBtn, floatBtn;
+    private Button modeBtn, lockBtn, settingsBtn, vehicleBtn, performanceBtn, runBtn, floatBtn, historyBtn;
+    private String testId;
     private boolean handingOff=false;
     private static java.lang.ref.WeakReference<MainActivity> current=new java.lang.ref.WeakReference<>(null);
     static boolean isTracking(){MainActivity a=current.get();return a!=null&&a.running&&!a.handingOff&&!a.isFinishing();}
@@ -77,8 +78,8 @@ public class MainActivity extends Activity implements LocationListener {
         dash=new Dashboard(); root.addView(dash,new LinearLayout.LayoutParams(-1,0,1));
         controls=new LinearLayout(this); controls.setGravity(Gravity.CENTER); controls.setPadding(dp(6),dp(3),dp(6),dp(8));
         modeBtn=button("MODE"); lockBtn=button("LOCK"); settingsBtn=button("SETTINGS");
-        vehicleBtn=button("VEHICLE");performanceBtn=button("TESTS");runBtn=button("ARM");floatBtn=button("FLOAT");
-        for(Button b:new Button[]{modeBtn,vehicleBtn,performanceBtn,floatBtn,lockBtn,settingsBtn,runBtn}){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(49),1);lp.setMargins(dp(2),0,dp(2),0);controls.addView(b,lp);}
+        vehicleBtn=button("VEHICLE");performanceBtn=button("TESTS");runBtn=button("ARM");floatBtn=button("FLOAT");historyBtn=button("HISTORY");
+        for(Button b:new Button[]{modeBtn,vehicleBtn,performanceBtn,floatBtn,lockBtn,settingsBtn,runBtn,historyBtn}){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(49),1);lp.setMargins(dp(2),0,dp(2),0);controls.addView(b,lp);}
         root.addView(controls,new LinearLayout.LayoutParams(-1,-2)); setContentView(root);
         root.setOnApplyWindowInsetsListener((v,insets)->{
             if(Build.VERSION.SDK_INT>=28 && insets.getDisplayCutout()!=null){
@@ -94,16 +95,17 @@ public class MainActivity extends Activity implements LocationListener {
         // Dashboard handles horizontal gestures and individual statistic taps itself.
         vehicleBtn.setOnClickListener(v->chooseVehicle());
         floatBtn.setOnClickListener(v->overlaySettings());
+        historyBtn.setOnClickListener(v->showTestHistory());
         performanceBtn.setOnClickListener(v->{
             if(locked)return;
-            if(performance){run.finish("Test ended");performance=false;refreshControls();}
+            if(performance){run.finish("Test ended");archiveTest();performance=false;refreshControls();}
             else new AlertDialog.Builder(this).setTitle("Performance tests").setMessage("Closed course only. Secure your phone and set up while stationary. GPS results are estimates, not certified timing.").setNegativeButton("Cancel",null).setPositiveButton("Open tests",(d,w)->{performance=true;refreshControls();}).show();
         });
         runBtn.setOnClickListener(v->{
             if(locked||!performance)return;
-            if(run.active())run.finish("Test ended");
+            if(run.active()){run.finish("Test ended");archiveTest();}
             else if(!Double.isFinite(speed)||speed>1.6||SystemClock.elapsedRealtime()-fixMs>2000)Toast.makeText(this,"Stop and wait for fresh GPS before arming.",Toast.LENGTH_LONG).show();
-            else run.arm();
+            else{archiveTest();testId=PerformanceHistory.newId();run.arm();}
             refreshControls();
         });
         applyScreen();refreshControls();
@@ -129,8 +131,9 @@ public class MainActivity extends Activity implements LocationListener {
         lockBtn.setText(locked?"HOLD TO UNLOCK":"LOCK");
         modeBtn.setEnabled(!locked); settingsBtn.setEnabled(!locked&&!DemoSession.active());vehicleBtn.setEnabled(!locked&&!DemoSession.active());performanceBtn.setEnabled(!locked&&!DemoSession.active());runBtn.setEnabled(!locked&&!SpeedWidget.paused(this));floatBtn.setEnabled(!locked&&!handingOff&&!SpeedWidget.paused(this)&&!DemoSession.active());
         floatBtn.setVisibility(performance?View.GONE:View.VISIBLE);modeBtn.setVisibility(performance?View.GONE:View.VISIBLE);vehicleBtn.setVisibility(performance?View.GONE:View.VISIBLE);settingsBtn.setVisibility(performance?View.GONE:View.VISIBLE);
+        historyBtn.setVisibility(performance?View.VISIBLE:View.GONE);historyBtn.setEnabled(!locked&&!run.active());
         runBtn.setVisibility(performance?View.VISIBLE:View.GONE);performanceBtn.setText(performance?"BACK":"TESTS");runBtn.setText(run.active()?"STOP":"ARM");
-        for(Button b:new Button[]{modeBtn,lockBtn,settingsBtn,vehicleBtn,performanceBtn,runBtn,floatBtn}){
+        for(Button b:new Button[]{modeBtn,lockBtn,settingsBtn,vehicleBtn,performanceBtn,runBtn,floatBtn,historyBtn}){
             b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(2),0,dp(2),0);b.setTextSize(10);b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setLetterSpacing(.025f);b.setTextColor(b.isEnabled()?accent():0xff65707c);b.setBackgroundTintList(null);b.setBackground(controlBackground(b==modeBtn||b==lockBtn&&locked));
         }
         dash.invalidate();
@@ -254,7 +257,7 @@ public class MainActivity extends Activity implements LocationListener {
         double s=l.getSpeed();if(s<0.45)s=0;
         if(performance&&run.active()){
             if(!l.hasSpeedAccuracy()||l.getSpeedAccuracyMetersPerSecond()>1.5f||l.getAccuracy()>20){run.invalidate("GPS accuracy insufficient");refreshControls();}
-            else{boolean before=run.active();run.sample(stamp,s);if(before!=run.active())refreshControls();}
+            else{boolean before=run.active();run.sample(stamp,s);if(before!=run.active()){archiveTest();refreshControls();}}
         }
         if(prevMs>0 && stamp>prevMs && stamp-prevMs<=STALE && Double.isFinite(prevSpeed)){
             totalMetres+=StatWindow.metres(prevMs,stamp,prevSpeed,s,0);
@@ -270,6 +273,27 @@ public class MainActivity extends Activity implements LocationListener {
         }
         if(now-lastSave>10000){lastSave=now;save();}
         SpeedWidget.sample(this,speed,speedColour());publishSpeedNotice();dash.invalidate();
+    }
+    private void archiveTest(){
+        if(testId==null||!run.recordable()||DemoSession.active())return;
+        if(PerformanceHistory.append(prefs,vehicleId,run,testId,System.currentTimeMillis()))testId=null;
+        else Toast.makeText(this,"Could not save performance result",Toast.LENGTH_SHORT).show();
+    }
+    private void showTestHistory(){
+        archiveTest();JSONArray rows=PerformanceHistory.read(prefs,vehicleId);
+        if(rows.length()==0){new AlertDialog.Builder(this).setTitle("Test history · "+vehicleName).setMessage("No saved runs yet. Completed or manually stopped valid performance runs are saved automatically. Function demonstrations are not recorded.").setPositiveButton("Close",null).show();return;}
+        String[] entries=new String[rows.length()];java.text.DateFormat date=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,java.text.DateFormat.SHORT);
+        for(int i=0;i<entries.length;i++){JSONObject row=rows.optJSONObject(i);entries[i]=row==null?"Unavailable":date.format(new Date(row.optLong("date")))+" · "+row.optString("status")+"\n0–100 km/h: "+testSeconds(row.optDouble("hundred",Double.NaN));}
+        new AlertDialog.Builder(this).setTitle("Test history · "+vehicleName).setItems(entries,(d,i)->{JSONObject row=rows.optJSONObject(i);if(row!=null)showTestResult(row);}).setNegativeButton("Close",null).show();
+    }
+    private String testSeconds(double value){return Double.isFinite(value)?String.format(Locale.US,"%.2f s",value):"Not reached";}
+    private void showTestResult(JSONObject row){
+        String[] labels={"0–60 km/h","0–100 km/h","0–60 mph","⅛ mile","¼ mile"};String[] keys={"sixty","hundred","sixtyMph","eighth","quarter"};
+        StringBuilder result=new StringBuilder(row.optString("status")).append("\n\n");
+        for(int i=0;i<keys.length;i++)result.append(labels[i]).append(": ").append(testSeconds(row.optDouble(keys[i],Double.NaN))).append("\n");
+        double trap=row.optDouble("trap",Double.NaN);result.append("¼ mile finish speed: ").append(Double.isFinite(trap)?String.format(Locale.US,"%.1f %s",displaySpeed(trap*3.6),speedUnit()):"Not reached").append("\n");
+        result.append(String.format(Locale.US,"Distance: %.1f m\nElapsed: %.2f s",row.optDouble("metres",0),row.optDouble("elapsed",0)));
+        new AlertDialog.Builder(this).setTitle("Saved performance result").setMessage(result.toString()).setNegativeButton("Back",(d,w)->showTestHistory()).setPositiveButton("Close",null).show();
     }
     private void save(){
         saveVehicle();
@@ -347,7 +371,7 @@ public class MainActivity extends Activity implements LocationListener {
         tripResetMs=avgResetMs=maxResetMs=0;
         mode=prefs.getInt(vk("mode"),0);theme=prefs.getInt(vk("theme"),0);range=normaliseRange(prefs.getInt(vk("range"),200));limit=prefs.getInt(vk("limit"),90);
         alerts=prefs.getBoolean(vk("alerts"),false);colourBands=prefs.getBoolean(vk("colourBands"),true);bands=SpeedBands.decode(prefs.getString(vk("bands"),""));
-        prevMs=0;prevSpeed=Double.NaN;run.clear();
+        prevMs=0;prevSpeed=Double.NaN;testId=null;PerformanceHistory.restore(run,PerformanceHistory.read(prefs,vehicleId).optJSONObject(0));
         prefs.edit().putString("activeVehicle",vehicleId).apply();
     }
     private String distanceText(double m,boolean useMiles){return String.format(Locale.US,"%.1f %s",m/(useMiles?1609.344:1000),useMiles?"mi":"km");}
@@ -594,7 +618,7 @@ public class MainActivity extends Activity implements LocationListener {
             return Color.rgb(Math.round(Color.red(a)+(Color.red(b)-Color.red(a))*f),Math.round(Color.green(a)+(Color.green(b)-Color.green(a))*f),Math.round(Color.blue(a)+(Color.blue(b)-Color.blue(a))*f));
         }
         void segments(Canvas c,String value,float cx,float cy,float width,float height,int col){
-            segmentDisplay.draw(c,value,cx,cy,width,height,col,Math.max(2,value.length()));
+            segmentDisplay.draw(c,value,cx,cy,width,height,col,3);
         }
         void panel(Canvas c,RectF r,float radius,int border){
             p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(r.left,r.top,r.left,r.bottom,new int[]{0xff141c23,0xff10171d,0xff0e151a},null,Shader.TileMode.CLAMP));
@@ -628,7 +652,7 @@ public class MainActivity extends Activity implements LocationListener {
             for(int v=0;v<=range;v+=5){
                 double a=Math.toRadians(start+sweep*v/range);float cs=(float)Math.cos(a),sn=(float)Math.sin(a);int level=DialTicks.size(v,range,prefs.getBoolean("offsetTicks",false));boolean major=level==3;float inner=r*(major?.79f:level==2?.84f:.88f);
                 line(c,cx+inner*cs,cy+inner*sn,cx+r*.90f*cs,cy+r*.90f*sn,major?0xffe1e7ed:level==2?0xffa7b5c7:0xff62717e,major?dp(2.5f):level==2?dp(1.7f):dp(1));
-                if(major){float labelSize=Math.min(fs*1.25f,r*.155f);text(c,Integer.toString(v),cx+r*.62f*cs,cy+r*.62f*sn+labelSize*.34f,labelSize,0xffe3eaf0,true);}
+                if(major){float labelSize=DisplayGeometry.dialLabelSize(r,range,v,prefs.getBoolean("offsetTicks",false),Math.min(fs*1.25f,r*.155f));text(c,Integer.toString(v),cx+r*.62f*cs,cy+r*.62f*sn+labelSize*.34f,labelSize,0xffe3eaf0,true);}
             }
             if(Double.isFinite(speed)){
                 double a=Math.toRadians(start+sweep*Math.min(speed,range)/range);
@@ -638,7 +662,7 @@ public class MainActivity extends Activity implements LocationListener {
             }
             p.setColor(0xff37434d);c.drawCircle(cx,cy,r*.064f,p);p.setColor(0xff1c252d);c.drawCircle(cx,cy,r*.035f,p);
             // Keep the lower readout away from the zero/full-scale labels and needle.
-            segments(c,digits,cx,cy+r*.55f,r*.87f,r*.53f,active);
+            segments(c,digits,cx,cy+r*.62f,r*.72f,r*.38f,active);
             text(c,speedUnit(),cx,cy+r*.91f,Math.min(fs*.98f,r*.13f),active,true);
         }
         void drawPerformance(Canvas c,float w,float h,float fs,int active,String digits){
@@ -673,7 +697,7 @@ public class MainActivity extends Activity implements LocationListener {
             }
             if(mode==2){
                 // Centre the speed and units as one group, using the full available canvas.
-                float slots=Math.max(2,digits.length());
+                float slots=3;
                 float digitHeight=Math.min(w*.95f/(slots*.64f+(slots-1)*.11f),h*.77f);
                 float unitSize=fs*1.12f,gap=fs*.60f;
                 float top=(h-digitHeight-gap-unitSize)/2;
