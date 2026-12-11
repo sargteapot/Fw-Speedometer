@@ -45,6 +45,10 @@ jobs:
         run: |
           javac -d /tmp/fw-tests app/src/main/java/nz/co/fordwalls/speedometer/OverlayPosition.java tests/OverlayPositionTest.java
           java -cp /tmp/fw-tests nz.co.fordwalls.speedometer.OverlayPositionTest
+      - name: Test stable three-digit display geometry
+        run: |
+          javac -d /tmp/fw-tests app/src/main/java/nz/co/fordwalls/speedometer/DisplayGeometry.java app/src/main/java/nz/co/fordwalls/speedometer/DialTicks.java tests/DisplayGeometryTest.java
+          java -cp /tmp/fw-tests nz.co.fordwalls.speedometer.DisplayGeometryTest
       - run: gradle :app:assembleDebug :app:lintDebug
       - uses: actions/upload-artifact@v4
         with:
