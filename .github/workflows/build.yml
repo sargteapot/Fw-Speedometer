@@ -41,6 +41,10 @@ jobs:
         run: |
           javac -d /tmp/fw-tests app/src/main/java/nz/co/fordwalls/speedometer/OverlayOpacity.java tests/OverlayOpacityTest.java
           java -cp /tmp/fw-tests nz.co.fordwalls.speedometer.OverlayOpacityTest
+      - name: Test floating position persistence
+        run: |
+          javac -d /tmp/fw-tests app/src/main/java/nz/co/fordwalls/speedometer/OverlayPosition.java tests/OverlayPositionTest.java
+          java -cp /tmp/fw-tests nz.co.fordwalls.speedometer.OverlayPositionTest
       - run: gradle :app:assembleDebug :app:lintDebug
       - uses: actions/upload-artifact@v4
         with:
