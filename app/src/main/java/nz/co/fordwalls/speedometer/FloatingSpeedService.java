@@ -236,7 +236,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         private String value="--";private int color=0xffa7b5c7;
         DigitView(){super(FloatingSpeedService.this);}
         void setReading(String text,int tint){if(!text.equals(value)||tint!=color){value=text;color=tint;invalidate();}}
-        @Override protected void onDraw(Canvas c){super.onDraw(c);display.draw(c,value,getWidth()/2f,getHeight()/2f,getWidth()*.95f,getHeight()*.88f,color,Math.max(2,value.length()));}
+        @Override protected void onDraw(Canvas c){super.onDraw(c);display.draw(c,value,getWidth()/2f,getHeight()/2f,getWidth()*.95f,getHeight()*.88f,color,3);}
     }
     private void hideAdjustments(){
         if(adjustPanel!=null&&wm!=null){try{wm.removeView(adjustPanel);}catch(RuntimeException ignored){}}
