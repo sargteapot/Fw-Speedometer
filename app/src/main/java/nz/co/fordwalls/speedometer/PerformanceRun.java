@@ -4,6 +4,7 @@ final class PerformanceRun {
     State state=State.IDLE; String status="Arm when stationary";
     double sixty=Double.NaN,hundred=Double.NaN,sixtyMph=Double.NaN,eighth=Double.NaN,quarter=Double.NaN,trap=Double.NaN,metres=0,elapsed=0;
     private long previous=-1,stationary=-1,launch=-1,stop=-1; private double last=0;
+    boolean recordable(){return state==State.FINISHED&&Double.isFinite(elapsed)&&elapsed>0&&Double.isFinite(metres)&&metres>0;}
     boolean active(){return state==State.WAITING||state==State.READY||state==State.RUNNING;}
     void clear(){sixty=hundred=sixtyMph=eighth=quarter=trap=Double.NaN;metres=elapsed=0;previous=stationary=launch=stop=-1;last=0;state=State.IDLE;status="Arm when stationary";}
     void arm(){clear();state=State.WAITING;status="Waiting for stationary GPS";}
