@@ -618,7 +618,7 @@ public class MainActivity extends Activity implements LocationListener {
             return Color.rgb(Math.round(Color.red(a)+(Color.red(b)-Color.red(a))*f),Math.round(Color.green(a)+(Color.green(b)-Color.green(a))*f),Math.round(Color.blue(a)+(Color.blue(b)-Color.blue(a))*f));
         }
         void segments(Canvas c,String value,float cx,float cy,float width,float height,int col){
-            segmentDisplay.draw(c,value,cx,cy,width,height,col,3);
+            segmentDisplay.draw(c,value,cx,cy,width,DisplayGeometry.speedHeight(width,height),col,3);
         }
         void panel(Canvas c,RectF r,float radius,int border){
             p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(r.left,r.top,r.left,r.bottom,new int[]{0xff141c23,0xff10171d,0xff0e151a},null,Shader.TileMode.CLAMP));
@@ -697,8 +697,7 @@ public class MainActivity extends Activity implements LocationListener {
             }
             if(mode==2){
                 // Centre the speed and units as one group, using the full available canvas.
-                float slots=3;
-                float digitHeight=Math.min(w*.95f/(slots*.64f+(slots-1)*.11f),h*.77f);
+                float digitHeight=DisplayGeometry.speedHeight(w*.95f,h*.77f);
                 float unitSize=fs*1.12f,gap=fs*.60f;
                 float top=(h-digitHeight-gap-unitSize)/2;
                 segments(c,digits,w/2,top+digitHeight/2,w*.95f,digitHeight,active);
