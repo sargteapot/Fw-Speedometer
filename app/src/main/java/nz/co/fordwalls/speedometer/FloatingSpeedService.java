@@ -25,7 +25,8 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private SharedPreferences prefs;
     private WindowManager wm;
     private WindowManager.LayoutParams params;
-    private LinearLayout widget;
+    private OverlayView widget;
+    private boolean positionLoaded;
     private DigitView readout;
     private TextView unit;
     private LinearLayout adjustPanel;
@@ -160,16 +161,16 @@ public final class FloatingSpeedService extends Service implements LocationListe
         else params.flags&=~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         // Separate system touch-through opacity from the user's visual preference.
         params.alpha=windowOpacity();
-        if(widget!=null)widget.setAlpha(OverlayOpacity.content(requestedOpacity,params.alpha));
+        if(widget!=null)widget.setVisualAlpha(OverlayOpacity.content(requestedOpacity,params.alpha));
     }
     private void setTouchLocked(boolean value){
         if(widget==null||closing)return;
-        requestedOpacity=OverlayOpacity.requested(prefs.getInt("overlayAlpha",85));
+        // The live slider value is authoritative; do not replace it when locking.
         touchLocked=value;
         if(value)hideAdjustments();
         applyTouchFlags();
         try{wm.updateViewLayout(widget,params);}catch(RuntimeException e){shutdown();return;}
-        prefs.edit().putBoolean("overlayLocked",touchLocked).apply();
+        prefs.edit().putBoolean("overlayLocked",touchLocked).putInt("overlayAlpha",Math.round(requestedOpacity*100)).commit();
         rememberPosition();
         getSystemService(NotificationManager.class).notify(71,notification());
     }
@@ -178,7 +179,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private int dp(float value){return Math.round(value*getResources().getDisplayMetrics().density);}
     private void createWidget(){
         int size=Math.max(64,Math.min(224,prefs.getInt("overlaySize",112)));
-        widget=new LinearLayout(this);widget.setOrientation(LinearLayout.VERTICAL);widget.setGravity(Gravity.CENTER);widget.setPadding(dp(4),dp(3),dp(4),dp(3));
+        widget=new OverlayView();widget.setOrientation(LinearLayout.VERTICAL);widget.setGravity(Gravity.CENTER);widget.setPadding(dp(4),dp(3),dp(4),dp(3));
         GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff151e26,0xff10171d,0xff0e151a});bg.setCornerRadius(dp(20));bg.setStroke(dp(1),0xff28343e);widget.setBackground(bg);
         readout=new DigitView();
         unit=new UnitView();unit.setGravity(Gravity.CENTER);unit.setTextSize(Math.max(10,size*.105f));unit.setText(SpeedBands.unit(mph));unit.setTextColor(0xffa7b5c7);
@@ -186,7 +187,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         params=new WindowManager.LayoutParams(dp(size),dp(size*.69f),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
         params.gravity=Gravity.TOP|Gravity.LEFT;
         applyTouchFlags();
-        positionX=clamp(prefs.getFloat("overlayX",.92f));positionY=clamp(prefs.getFloat("overlayY",.2f));
+        positionX=OverlayPosition.clamp(prefs.getFloat("overlayX",.92f));positionY=OverlayPosition.clamp(prefs.getFloat("overlayY",.2f));
         place();
         widget.setContentDescription("Floating GPS speed. Unlock in notification to drag.");
         widget.setOnTouchListener(new View.OnTouchListener(){
@@ -198,7 +199,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
                     case MotionEvent.ACTION_MOVE:
                         float dx=e.getRawX()-downX,dy=e.getRawY()-downY;
                         if(Math.hypot(dx,dy)>ViewConfiguration.get(FloatingSpeedService.this).getScaledTouchSlop())dragged=true;
-                        if(dragged){Point area=area();params.x=Math.max(0,Math.min(area.x,startX+Math.round(dx)));params.y=Math.max(0,Math.min(area.y,startY+Math.round(dy)));wm.updateViewLayout(widget,params);positionX=area.x==0?0:(float)params.x/area.x;positionY=area.y==0?0:(float)params.y/area.y;}
+                        if(dragged){Point area=area();params.x=Math.max(0,Math.min(area.x,startX+Math.round(dx)));params.y=Math.max(0,Math.min(area.y,startY+Math.round(dy)));wm.updateViewLayout(widget,params);positionX=OverlayPosition.fraction(params.x,area.x,positionX);positionY=OverlayPosition.fraction(params.y,area.y,positionY);}
                         return true;
                     case MotionEvent.ACTION_UP:
                         rememberPosition();if(dragged)showAdjustments();return true;
@@ -208,6 +209,21 @@ public final class FloatingSpeedService extends Service implements LocationListe
             }
         });
         wm.addView(widget,params);
+        positionLoaded=true;
+    }
+    /** Composite the entire widget once, independently of WindowManager flag changes. */
+    private final class OverlayView extends LinearLayout {
+        private int visualAlpha=255;
+        OverlayView(){super(FloatingSpeedService.this);}
+        void setVisualAlpha(float opacity){
+            visualAlpha=Math.max(0,Math.min(255,Math.round(opacity*255)));
+            invalidate();
+        }
+        @Override public void draw(Canvas canvas){
+            if(visualAlpha==255){super.draw(canvas);return;}
+            int layer=canvas.saveLayerAlpha(0,0,getWidth(),getHeight(),visualAlpha);
+            try{super.draw(canvas);}finally{canvas.restoreToCount(layer);}
+        }
     }
     private final class UnitView extends TextView {
         private final SegmentDisplay display=new SegmentDisplay();
@@ -263,7 +279,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         transparency.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar b){}
             public void onProgressChanged(SeekBar b,int progress,boolean user){if(!user||closing||touchLocked)return;requestedOpacity=OverlayOpacity.requested(100-progress);prefs.edit().putInt("overlayAlpha",100-progress).apply();alphaLabel.setText("Transparency · "+progress+"%");applyTouchFlags();try{wm.updateViewLayout(widget,params);}catch(RuntimeException e){shutdown();return;}}
-            public void onStopTrackingTouch(SeekBar b){}
+            public void onStopTrackingTouch(SeekBar b){if(!closing)prefs.edit().putInt("overlayAlpha",Math.round(requestedOpacity*100)).commit();}
         });
         adjustParams=new WindowManager.LayoutParams(Math.min(dp(190),screen.x),Math.min(dp(156),screen.y),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
         adjustParams.gravity=Gravity.TOP|Gravity.LEFT;placeAdjustments();
@@ -274,7 +290,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         Point screen=screenSize();params.width=Math.min(dp(size),screen.x);params.height=Math.min(dp(size*.69f),screen.y);
         unit.setTextSize(Math.max(10,size*.105f));place();
         try{wm.updateViewLayout(widget,params);}catch(RuntimeException e){shutdown();return;}
-        prefs.edit().putInt("overlaySize",size).apply();rememberPosition();
+        prefs.edit().putInt("overlaySize",size).commit();rememberPosition();
     }
     private float clamp(float v){return Math.max(0,Math.min(1,v));}
     private Point area(){
@@ -282,7 +298,12 @@ public final class FloatingSpeedService extends Service implements LocationListe
         return new Point(Math.max(0,p.x-params.width),Math.max(0,p.y-params.height));
     }
     private void place(){Point a=area();params.x=Math.round(positionX*a.x);params.y=Math.round(positionY*a.y);}
-    private void rememberPosition(){if(prefs!=null)prefs.edit().putFloat("overlayX",positionX).putFloat("overlayY",positionY).apply();}
+    private void rememberPosition(){
+        // Notification-only and launcher-widget sessions never own a floating position.
+        if(prefs!=null&&OverlayPosition.canSave(positionLoaded,widget!=null,params!=null)){
+            prefs.edit().putFloat("overlayX",positionX).putFloat("overlayY",positionY).commit();
+        }
+    }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);hideAdjustments();if(widget!=null&&!closing){place();applyTouchFlags();try{wm.updateViewLayout(widget,params);}catch(RuntimeException ignored){}}}
     private void invalidateFix(){lastStamp=fix=0;last=Double.NaN;SpeedWidget.clearFix(this);if(readout!=null){readout.setReading("--",0xffa7b5c7);unit.setTextColor(0xffa7b5c7);}publishSpeedNotice();}
     @Override public void onProviderEnabled(String provider){}
@@ -311,7 +332,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         if(demoOnly){DemoSession.end();SpeedWidget.setEnabled(this,false);MainActivity.refreshDemo(this);}
         if(lm!=null)lm.removeUpdates(this);persist();rememberPosition();hideAdjustments();
         if(widget!=null&&wm!=null){try{wm.removeView(widget);}catch(RuntimeException ignored){}}
-        widget=null;if(tone!=null){tone.release();tone=null;}
+        widget=null;positionLoaded=false;if(tone!=null){tone.release();tone=null;}
         if(active==this)active=null;
         if(!keepWidget&&SpeedWidget.enabled)SpeedWidget.setEnabled(this,false);else if(keepWidget)SpeedWidget.clearFix(this);
         stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();TrackingTile.refresh(this);
