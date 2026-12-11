@@ -98,16 +98,16 @@ public class SpeedWidget extends AppWidgetProvider {
                 double a=Math.toRadians(145+250*n/(double)maximum);float x=(float)Math.cos(a),y=(float)Math.sin(a);
                 int level=DialTicks.size(n,maximum,pref.getBoolean("offsetTicks",false));boolean major=level==3;
                 p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(major?3:level==2?2.1f:1.3f);p.setColor(major?0xffe3eaf0:level==2?0xffa7b5c7:0xff62717e);float inner=major?.79f:level==2?.85f:.89f;c.drawLine(cx+x*r*inner,cy+y*r*inner,cx+x*r*.95f,cy+y*r*.95f,p);
-                if(major)label(c,p,Integer.toString(n),cx+x*r*.64f,cy+y*r*.64f+8,23,0xffe3eaf0);
+                if(major){float fs=DisplayGeometry.dialLabelSize(r,maximum,n,pref.getBoolean("offsetTicks",false),23);label(c,p,Integer.toString(n),cx+x*r*.62f,cy+y*r*.62f+fs*.34f,fs,0xffe3eaf0);}
             }
             if(visible&&Double.isFinite(shown)){
                 double a=Math.toRadians(145+250*Math.min(shown,maximum)/maximum);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(5);p.setColor(active);c.drawLine(cx,cy,cx+(float)Math.cos(a)*r*.79f,cy+(float)Math.sin(a)*r*.79f,p);
             }
             p.setStyle(Paint.Style.FILL);p.setColor(0xff58636e);c.drawCircle(cx,cy,8,p);
-            new SegmentDisplay().draw(c,digits,cx,cy+65,137,64,active,2);
+            new SegmentDisplay().draw(c,digits,cx,cy+90,109,53,active,3);
             if(demo)label(c,p,DemoSession.label(),cx,cy+136,15,0xff80baff);
         }else{
-            new SegmentDisplay().draw(c,digits,w/2f,h*(demo?.60f:.5f),w*.92f,h*(demo?.70f:.88f),active,Math.max(2,digits.length()));
+            new SegmentDisplay().draw(c,digits,w/2f,h*(demo?.60f:.5f),w*.92f,h*(demo?.70f:.88f),active,3);
             if(demo)label(c,p,DemoSession.label(),w/2f,h*.18f,Math.min(h*.17f,w*.08f),0xff80baff);
         }
         return b;
