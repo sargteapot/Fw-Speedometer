@@ -6,7 +6,6 @@ import java.util.UUID;
 
 /** Local per-vehicle performance history. Simulated and invalid runs are never recorded. */
 final class PerformanceHistory {
-    private static final int LIMIT=200;
     static JSONArray read(SharedPreferences prefs,String vehicle){
         try{return new JSONArray(prefs.getString("vehicle."+vehicle+".testHistory","[]"));}
         catch(JSONException e){return new JSONArray();}
@@ -24,7 +23,7 @@ final class PerformanceHistory {
             putFinite(row,"eighth",run.eighth);putFinite(row,"quarter",run.quarter);putFinite(row,"trap",run.trap);
             putFinite(row,"metres",run.metres);putFinite(row,"elapsed",run.elapsed);
             JSONArray result=new JSONArray().put(row);
-            for(int i=0;i<Math.min(LIMIT-1,previous.length());i++)result.put(previous.get(i));
+            for(int i=0;i<previous.length();i++)result.put(previous.get(i));
             return prefs.edit().putString("vehicle."+vehicle+".testHistory",result.toString()).commit();
         }catch(JSONException e){return false;}
     }
