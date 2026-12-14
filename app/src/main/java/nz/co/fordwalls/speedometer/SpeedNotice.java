@@ -37,7 +37,7 @@ final class SpeedNotice {
             for(android.service.notification.StatusBarNotification entry:nm.getActiveNotifications()){
                 if(entry.getId()!=id)continue;
                 Notification n=entry.getNotification();
-                return "Posted: Yes\nEligible: "+eligible(n)+"\nPromoted by Android: "+promoted(n)+"\nPublic visibility: "+(n.visibility==Notification.VISIBILITY_PUBLIC?"Yes":"No");
+                return "Posted: Yes\nPromotion requested: "+(n.extras.getBoolean("android.requestPromotedOngoing",false)?"Yes":"No")+"\nEligible: "+eligible(n)+"\nPromoted by Android: "+promoted(n)+"\nPublic visibility: "+(n.visibility==Notification.VISIBILITY_PUBLIC?"Yes":"No");
             }
         }catch(RuntimeException ignored){return "Could not inspect posted notification";}
         return "Posted: No";
@@ -83,7 +83,7 @@ final class SpeedNotice {
         if(Build.VERSION.SDK_INT>=36){
             // The public builder setter was added in 36.1. The documented extra also works
             // on base API 36, including OEM implementations without that setter.
-            Bundle request=new Bundle();request.putBoolean("android.requestPromotedOngoing",true);b.addExtras(request);
+            Bundle request=new Bundle();request.putBoolean("android.requestPromotedOngoing",true);request.putString("android.shortCriticalText",digits);b.addExtras(request);
             try{Notification.Builder.class.getMethod("setRequestPromotedOngoing",boolean.class).invoke(b,true);}
             catch(ReflectiveOperationException|RuntimeException ignored){}
             // Android's actual public method takes String, not CharSequence.
