@@ -113,7 +113,7 @@ public class SpeedWidget extends AppWidgetProvider {
             if(demo)label(c,p,DemoSession.label(),cx,cy+136,15,0xff80baff);
             else if(onLockScreen)label(c,p,SpeedBands.unit(mph),cx,cy+136,16,0xffa7b5c7);
         }else{
-            new SegmentDisplay().draw(c,digits,w/2f,h*(demo?.54f:onLockScreen?.39f:.5f),w*.92f,h*(demo?.60f:onLockScreen?.68f:.88f),active,3);
+            new SegmentDisplay().draw(c,digits,w/2f,h*(demo?(onLockScreen?.54f:.60f):onLockScreen?.39f:.5f),w*.92f,h*(demo?(onLockScreen?.60f:.70f):onLockScreen?.68f:.88f),active,3);
             if(onLockScreen)label(c,p,SpeedBands.unit(mph),w/2f,h*.94f,Math.min(h*.18f,w*.09f),0xffa7b5c7);
             if(demo)label(c,p,DemoSession.label(),w/2f,h*.18f,Math.min(h*.17f,w*.08f),0xff80baff);
         }
