@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:minWidth="110dp" android:minHeight="48dp" android:minResizeWidth="110dp" android:minResizeHeight="48dp"
+    android:targetCellWidth="2" android:targetCellHeight="1" android:resizeMode="none" android:updatePeriodMillis="0"
+    android:initialLayout="@layout/brief_analogue" android:initialKeyguardLayout="@layout/brief_analogue" android:previewLayout="@layout/brief_analogue_preview" android:previewImage="@mipmap/fw_speedo"
+    android:widgetCategory="keyguard" app:targetHost="lockAndAod" app:widgetStyle="colorful|monotone"
+    app:widgetSize="small" app:lockWidgetSize="small" app:monotoneWidgetSize="small"
+    app:initialLayoutSmall="@layout/brief_analogue" app:previewLayoutSmall="@layout/brief_analogue_preview"
+    app:monotoneInitialLayoutSmall="@layout/brief_analogue" app:monotonePreviewLayoutSmall="@layout/brief_analogue_preview"/>
