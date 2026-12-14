@@ -500,7 +500,7 @@ public class MainActivity extends Activity implements LocationListener {
         LinearLayout tracking=settingSection(body,"Tracking & widgets","Double tap the speed display or either home widget to start or stop GPS. Paused tracking stays off when the app is reopened.");
         Switch notice=settingSwitch(tracking,"Live speed notification",SpeedNotice.enabled(this));
         Switch aod=settingSwitch(tracking,"Allow speed on lock screen / AOD",SpeedNotice.lockScreen(this));
-        addLabel(tracking,"Samsung: enable Now Bar and Show Now Bar on Always On Display in system settings. Availability is controlled by your phone. "+SpeedNotice.liveUpdateStatus(this));
+        addLabel(tracking,"Live speed uses your phone\u2019s standard notification system. Now Bar and Always On Display availability varies by device. On devices supporting native lock-screen widgets, add FW Speedometer Digital or Analogue from the lock-screen widget picker. No developer options required. "+SpeedNotice.liveUpdateStatus(this));
         settingButton(tracking,"Live Update system settings").setOnClickListener(v->SpeedNotice.openLiveSettings(this));
         settingButton(tracking,"Speed notification category").setOnClickListener(v->SpeedNotice.openChannelSettings(this));
         settingButton(tracking,"Check lock screen / AOD compatibility").setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Notification diagnostics").setMessage(SpeedNotice.diagnostics(this)).setNeutralButton("Copy report",(d,w)->{android.content.ClipboardManager cb=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cb.setPrimaryClip(android.content.ClipData.newPlainText("FW Speedometer diagnostics",SpeedNotice.diagnostics(this)));}).setPositiveButton("Close",null).show());
