@@ -25,7 +25,7 @@ public class SpeedWidget extends AppWidgetProvider {
     private static long lastDraw;
     private static String lastKey="";
     static int[] ids(Context c,Class<?> type){return AppWidgetManager.getInstance(c).getAppWidgetIds(new ComponentName(c,type));}
-    static boolean present(Context c){return ids(c,Digital.class).length+ids(c,Analogue.class).length>0;}
+    static boolean present(Context c){return ids(c,Digital.class).length+ids(c,Analogue.class).length+ids(c,BriefDigital.class).length+ids(c,BriefAnalogue.class).length>0;}
     static void setEnabled(Context c,boolean value){enabled=value;speed=Double.NaN;taps.clear();lastKey="";renderAll(c);}
     static void sample(Context c,double kmh,int color){
         if(!enabled||paused(c))return;
@@ -39,15 +39,22 @@ public class SpeedWidget extends AppWidgetProvider {
     static void renderAll(Context c){
         for(int id:ids(c,Digital.class))render(c,id,false);
         for(int id:ids(c,Analogue.class))render(c,id,true);
+        for(int id:ids(c,BriefDigital.class))renderBrief(c,id,false);
+        for(int id:ids(c,BriefAnalogue.class))renderBrief(c,id,true);
     }
-    @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)render(c,id,this instanceof Analogue);}
-    @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle options){render(c,id,this instanceof Analogue);}
+    private boolean brief(){return this instanceof BriefDigital||this instanceof BriefAnalogue;}
+    private void renderInstance(Context c,int id){if(brief())renderBrief(c,id,this instanceof BriefAnalogue);else render(c,id,this instanceof Analogue);}
+    @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){
+        if(!enabled&&!paused(c)&&TrackingSwitch.active(c)&&!DemoSession.active())setEnabled(c,true);
+        for(int id:ids)renderInstance(c,id);
+    }
+    @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle options){renderInstance(c,id);}
     @Override public void onDeleted(Context c,int[] ids){for(int id:ids)taps.remove(id);if(!present(c)&&enabled){setEnabled(c,false);if(!SpeedNotice.enabled(c)&&!MainActivity.isTracking())TrackingSwitch.stop(c,false);}}
     @Override public void onReceive(Context c,Intent i){
         if(!TAP.equals(i.getAction())){super.onReceive(c,i);return;}
         int id=i.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,-1);
         boolean valid=false;for(int x:ids(c,getClass()))if(x==id)valid=true;
-        if(!valid||keyguard(c,id))return;
+        if(!valid||brief()||keyguard(c,id))return;
         long now=SystemClock.elapsedRealtime();Long first=taps.remove(id);
         if(first==null||now-first>650||now-first<0){taps.put(id,now);return;}
         if(TrackingSwitch.active(c))TrackingSwitch.stop(c,true);
@@ -71,6 +78,40 @@ public class SpeedWidget extends AppWidgetProvider {
         Class<?> target=analogue?Analogue.class:Digital.class;
         Intent tap=new Intent(c,target).setAction(TAP).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id).addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
         v.setOnClickPendingIntent(R.id.widget_image,onLockScreen?null:PendingIntent.getBroadcast(c,id,tap,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));
+        AppWidgetManager.getInstance(c).updateAppWidget(id,v);
+    }
+    /** Compact read-only Brief widgets. No GPS start or lock bypass from the widget. */
+    private static void renderBrief(Context c,int id,boolean analogue){
+        RemoteViews v=new RemoteViews(c.getPackageName(),analogue?R.layout.brief_analogue:R.layout.brief_digital);
+        android.content.SharedPreferences pref=c.getSharedPreferences("settings",0);
+        boolean mph=pref.getBoolean("speedMph",false),demo=DemoSession.active();
+        double raw=demo?DemoSession.speed():enabled&&!paused(c)?speed:Double.NaN;
+        double shown=SpeedBands.display(raw,mph);
+        String digits=Double.isFinite(shown)?Long.toString(Math.round(shown)):"--";
+        String unit=SpeedBands.unit(mph);
+        v.setTextViewText(R.id.brief_speed,digits);
+        v.setTextViewText(R.id.brief_unit,demo?"DEMO":unit);
+        v.setContentDescription(R.id.brief_root,(demo?"Simulated ":"Live ")+"speed "+digits+" "+unit+". Tap to open app.");
+        if(analogue){
+            String key="vehicle."+pref.getString("activeVehicle","default")+".";
+            int normal=SpeedBands.dialMax(pref.getInt(key+"range",200),mph);
+            int maximum=demo?DemoSession.dialMaximum(normal,mph):normal;
+            Bitmap gauge=Bitmap.createBitmap(120,120,Bitmap.Config.ARGB_8888);
+            Canvas canvas=new Canvas(gauge);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(9);p.setStrokeCap(Paint.Cap.ROUND);
+            p.setColor(0x66ffffff);canvas.drawArc(12,12,108,108,145,250,false,p);
+            p.setColor(Color.WHITE);
+            if(Double.isFinite(shown)){
+                float fraction=(float)Math.max(0,Math.min(1,shown/Math.max(1,maximum)));
+                canvas.drawArc(12,12,108,108,145,250*fraction,false,p);
+                double a=Math.toRadians(145+250*fraction);
+                p.setStrokeWidth(5);canvas.drawLine(60,60,60+36*(float)Math.cos(a),60+36*(float)Math.sin(a),p);
+            }
+            p.setStyle(Paint.Style.FILL);canvas.drawCircle(60,60,5,p);
+            v.setImageViewBitmap(R.id.brief_gauge,gauge);
+        }
+        Intent open=new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        v.setOnClickPendingIntent(R.id.brief_root,PendingIntent.getActivity(c,id,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));
         AppWidgetManager.getInstance(c).updateAppWidget(id,v);
     }
     private static void label(Canvas c,Paint p,String text,float x,float y,float size,int color){
@@ -121,4 +162,6 @@ public class SpeedWidget extends AppWidgetProvider {
     }
     public static final class Digital extends SpeedWidget {}
     public static final class Analogue extends SpeedWidget {}
+    public static final class BriefDigital extends SpeedWidget {}
+    public static final class BriefAnalogue extends SpeedWidget {}
 }
