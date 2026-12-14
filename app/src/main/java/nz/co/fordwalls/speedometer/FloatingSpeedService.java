@@ -134,7 +134,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         android.hardware.input.InputManager input=c.getSystemService(android.hardware.input.InputManager.class);
         return OverlayOpacity.window(input!=null?input.getMaximumObscuringOpacityForTouch():.8f);
     }
-    private float windowOpacity(){return touchThrough?maximumOpacity(this):1f;}
+    private float windowOpacity(){return OverlayOpacity.windowForMode(touchThrough,maximumOpacity(this));}
     private int minimumTransparency(){return touchThrough?100-maximumOpacityPercent(this):0;}
     static int maximumOpacityPercent(Context c){return OverlayOpacity.maximumPercent(maximumOpacity(c));}
     private float effectiveOpacity(){return OverlayOpacity.visible(requestedOpacity,windowOpacity());}
