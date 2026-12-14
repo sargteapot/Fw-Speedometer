@@ -499,6 +499,9 @@ public class MainActivity extends Activity implements LocationListener {
         Button demoBtn=settingButton(demo,"Run function test");
         LinearLayout tracking=settingSection(body,"Tracking & widgets","Double tap the speed display or either home widget to start or stop GPS. Paused tracking stays off when the app is reopened.");
         Switch notice=settingSwitch(tracking,"Live speed notification",SpeedNotice.enabled(this));
+        Switch aod=settingSwitch(tracking,"Allow speed on lock screen / AOD",SpeedNotice.lockScreen(this));
+        addLabel(tracking,"Samsung: enable Now Bar and Show Now Bar on Always On Display in system settings. Availability is controlled by your phone. "+SpeedNotice.liveUpdateStatus(this));
+        settingButton(tracking,"Live Update system settings").setOnClickListener(v->SpeedNotice.openLiveSettings(this));
         addLabel(tracking,"Show speed in the status bar where Android supports it. Keeps GPS tracking while you use other apps, until you pause. Add FW Speedometer to Android Quick Settings to start or stop tracking even when the live notification is gone.");
         settingButton(tracking,"Reset trip distance").setOnClickListener(v->resetStatistic(0));
         settingButton(tracking,"Reset maximum speed").setOnClickListener(v->resetStatistic(1));
@@ -513,7 +516,7 @@ public class MainActivity extends Activity implements LocationListener {
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             boolean imperial=units.getSelectedItemPosition()==1;int value;try{int entered=Integer.parseInt(warning.getText().toString());value=entered==SpeedBands.shown(canonicalWarning[0],imperial)?canonicalWarning[0]:SpeedBands.canonical(entered,imperial);}catch(Exception e){value=0;}
             if(value<10||value>300){warning.setError("Enter "+SpeedBands.shown(10,imperial)+" to "+SpeedBands.shown(300,imperial)+" "+SpeedBands.unit(imperial));return;}
-            prefs.edit().putBoolean("speedNotification",notice.isChecked()).putBoolean("offsetTicks",tickStyle.getSelectedItemPosition()==1).apply();clearSpeedNotice();
+            prefs.edit().putBoolean("speedNotification",notice.isChecked()).putBoolean("speedOnLockScreen",aod.isChecked()).putBoolean("offsetTicks",tickStyle.getSelectedItemPosition()==1).apply();clearSpeedNotice();
             mph=imperial;limit=value;theme=colours.getSelectedItemPosition();range=rr[ranges.getSelectedItemPosition()];
             awake=keep.isChecked();night=dim.isChecked();alerts=beep.isChecked();autoUpdate=update.isChecked();colourBands=visual.isChecked();bands=draft[0];save();applyScreen();refreshControls();SpeedWidget.sample(this,speed,speedColour());SpeedWidget.renderAll(this);publishSpeedNotice();dialog.dismiss();
         }));dialog.show();
