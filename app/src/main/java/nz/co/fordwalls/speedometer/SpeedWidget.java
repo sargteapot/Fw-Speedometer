@@ -47,31 +47,36 @@ public class SpeedWidget extends AppWidgetProvider {
         if(!TAP.equals(i.getAction())){super.onReceive(c,i);return;}
         int id=i.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,-1);
         boolean valid=false;for(int x:ids(c,getClass()))if(x==id)valid=true;
-        if(!valid)return;
+        if(!valid||keyguard(c,id))return;
         long now=SystemClock.elapsedRealtime();Long first=taps.remove(id);
         if(first==null||now-first>650||now-first<0){taps.put(id,now);return;}
         if(TrackingSwitch.active(c))TrackingSwitch.stop(c,true);
         else TrackingSwitch.startBackground(c);
     }
+    private static boolean keyguard(Context c,int id){
+        Bundle options=AppWidgetManager.getInstance(c).getAppWidgetOptions(id);
+        return options.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY,AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)==AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD;
+    }
     private static void render(Context c,int id,boolean analogue){
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.speed_widget);
         Bundle size=AppWidgetManager.getInstance(c).getAppWidgetOptions(id);
         boolean mph=c.getSharedPreferences("settings",0).getBoolean("speedMph",false);
+        boolean onLockScreen=keyguard(c,id);
         int minW=size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,140),maxW=size.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH,minW);
         int minH=size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,analogue?140:70),maxH=size.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,minH);
         boolean landscape=c.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         int width=Math.max(1,landscape?maxW:minW),height=Math.max(1,landscape?minH:maxH);
-        v.setImageViewBitmap(R.id.widget_image,art(c,analogue,mph,width,height));
-        v.setContentDescription(R.id.widget_image,(analogue?"Analogue":"Digital")+" speedometer, "+(DemoSession.active()?DemoSession.label():!enabled?"off":Double.isFinite(speed)?Math.round(SpeedBands.display(speed,mph))+" "+(mph?"miles per hour":"kilometres per hour"):"acquiring GPS")+". Double tap to toggle.");
+        v.setImageViewBitmap(R.id.widget_image,art(c,analogue,mph,width,height,onLockScreen));
+        v.setContentDescription(R.id.widget_image,(analogue?"Analogue":"Digital")+" speedometer, "+(DemoSession.active()?DemoSession.label():!enabled?"off":Double.isFinite(speed)?Math.round(SpeedBands.display(speed,mph))+" "+(mph?"miles per hour":"kilometres per hour"):"acquiring GPS")+(onLockScreen?". Read-only lock-screen display.":". Double tap to toggle."));
         Class<?> target=analogue?Analogue.class:Digital.class;
         Intent tap=new Intent(c,target).setAction(TAP).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id).addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
-        v.setOnClickPendingIntent(R.id.widget_image,PendingIntent.getBroadcast(c,id,tap,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));
+        v.setOnClickPendingIntent(R.id.widget_image,onLockScreen?null:PendingIntent.getBroadcast(c,id,tap,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));
         AppWidgetManager.getInstance(c).updateAppWidget(id,v);
     }
     private static void label(Canvas c,Paint p,String text,float x,float y,float size,int color){
         p.setStyle(Paint.Style.FILL);p.setColor(color);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(size);p.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));new SegmentDisplay().mixed(c,text,x,y,p,color);
     }
-    private static Bitmap art(Context context,boolean analogue,boolean mph,int width,int height){
+    private static Bitmap art(Context context,boolean analogue,boolean mph,int width,int height,boolean onLockScreen){
         // Bound the bitmap to avoid binder/launcher memory pressure. The independent rounded
         // background always fills the host cell, even if the host reports inaccurate dimensions.
         float factor=360f/Math.max(width,height);
@@ -106,8 +111,10 @@ public class SpeedWidget extends AppWidgetProvider {
             p.setStyle(Paint.Style.FILL);p.setColor(0xff58636e);c.drawCircle(cx,cy,8,p);
             new SegmentDisplay().draw(c,digits,cx,cy+90,109,53,active,3);
             if(demo)label(c,p,DemoSession.label(),cx,cy+136,15,0xff80baff);
+            else if(onLockScreen)label(c,p,SpeedBands.unit(mph),cx,cy+136,16,0xffa7b5c7);
         }else{
-            new SegmentDisplay().draw(c,digits,w/2f,h*(demo?.60f:.5f),w*.92f,h*(demo?.70f:.88f),active,3);
+            new SegmentDisplay().draw(c,digits,w/2f,h*(demo?.54f:onLockScreen?.39f:.5f),w*.92f,h*(demo?.60f:onLockScreen?.68f:.88f),active,3);
+            if(onLockScreen)label(c,p,SpeedBands.unit(mph),w/2f,h*.94f,Math.min(h*.18f,w*.09f),0xffa7b5c7);
             if(demo)label(c,p,DemoSession.label(),w/2f,h*.18f,Math.min(h*.17f,w*.08f),0xff80baff);
         }
         return b;
