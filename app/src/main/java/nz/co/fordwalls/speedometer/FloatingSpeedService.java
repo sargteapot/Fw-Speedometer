@@ -238,7 +238,8 @@ public final class FloatingSpeedService extends Service implements LocationListe
             display.draw(c,value,w/2f,h*.40f,w*.90f,h*.70f,color,3);
             paint.setTextSize(unitSize);paint.setTypeface(Typeface.DEFAULT);paint.setTextAlign(Paint.Align.CENTER);paint.setColor(color);
             display.mixed(c,suffix,w/2f,h*.93f,paint,color);
-            composite.setAlpha(visualAlpha);
+            // Apply alpha to the actual bitmap pixels on the software Canvas.
+            if(visualAlpha<255)c.drawColor((visualAlpha<<24)|0x00ffffff,PorterDuff.Mode.DST_IN);
             canvas.drawBitmap(buffer,0,0,composite);
         }
     }
