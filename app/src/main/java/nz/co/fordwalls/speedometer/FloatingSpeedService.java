@@ -52,7 +52,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         NotificationManager nm=getSystemService(NotificationManager.class);
         if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL)==null||nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE){shutdown();return;}
         if(fix>0&&SystemClock.elapsedRealtime()-fix>5000)invalidateFix();
-        publishSpeedNotice();handler.postDelayed(this,500);
+        publishSpeedNotice();SpeedNotice.inspectBackground(FloatingSpeedService.this);handler.postDelayed(this,500);
     }};
     static boolean isActive(){return active!=null;}
     static void stopForActivity(){if(active!=null)active.shutdown(true);}
