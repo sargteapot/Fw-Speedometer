@@ -5,12 +5,16 @@ public class OverlayOpacityTest {
         for(int i=20;i<=100;i++){
             float requested=OverlayOpacity.requested(i);
             for(float limit:new float[]{0f,.5f,.8f,1f}){
-                float window=OverlayOpacity.window(limit);
+                float window=OverlayOpacity.windowForMode(true,limit);
+                float solid=OverlayOpacity.windowForMode(false,limit);
+                near(solid,1f);near(OverlayOpacity.visible(requested,solid),requested);
                 int alpha=OverlayOpacity.pixelAlpha(requested,window);
                 near(OverlayOpacity.visible(requested,window),Math.min(requested,limit));
                 if(window>limit||alpha<0||alpha>255)throw new AssertionError("Unsafe or invalid opacity");
             }
         }
+        near(OverlayOpacity.visible(1f,OverlayOpacity.windowForMode(false,.8f)),1f);
+        near(OverlayOpacity.visible(1f,OverlayOpacity.windowForMode(true,.8f)),.8f);
         near(OverlayOpacity.requested(0),.2f);
         near(OverlayOpacity.requested(110),1f);
         if(OverlayOpacity.maximumPercent(.8f)!=80||OverlayOpacity.maximumPercent(1f)!=100)throw new AssertionError("Slider maximum");
