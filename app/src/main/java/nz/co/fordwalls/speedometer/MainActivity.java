@@ -305,19 +305,22 @@ public class MainActivity extends Activity implements LocationListener {
     private void overlaySettings(){
         if(locked||handingOff||SpeedWidget.paused(this))return;
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(18),dp(8),dp(18),dp(8));
-        addLabel(body,"Floating speed display over other apps. Drag to position while unlocked, then tap Lock in the notification to let touches pass through. Use the notification to unlock, stop or return here. Transparency uses the same touch-safe range when locked and unlocked. Adjust while parked.");
-        CheckBox startLocked=check(body,"Start locked (touch passes through)",prefs.getBoolean("overlayLocked",false));
+        addLabel(body,"Drag to position, then lock from the notification. Turn touch-through off for a solid display that hides the map underneath. Touches outside the widget still work. Adjust while parked.");
+        CheckBox startLocked=check(body,"Start locked in position",prefs.getBoolean("overlayLocked",false));
+        CheckBox touchThrough=check(body,"Allow touches through when locked",prefs.getBoolean("overlayTouchThrough",false));
         TextView sizeText=new TextView(this);body.addView(sizeText);
         SeekBar size=new SeekBar(this);size.setMax(160);size.setProgress(prefs.getInt("overlaySize",112)-64);body.addView(size);
         TextView alphaText=new TextView(this);body.addView(alphaText);
-        final int maximumOpacity=FloatingSpeedService.maximumOpacityPercent(this),minimumTransparency=100-maximumOpacity;
-        SeekBar alpha=new SeekBar(this);alpha.setMax(Math.max(0,80-minimumTransparency));alpha.setProgress(Math.max(0,Math.min(alpha.getMax(),100-prefs.getInt("overlayAlpha",85)-minimumTransparency)));body.addView(alpha);
+        final int safeMinimum=100-FloatingSpeedService.maximumOpacityPercent(this);
+        final int[] minimumTransparency={touchThrough.isChecked()?safeMinimum:0};
+        SeekBar alpha=new SeekBar(this);alpha.setMax(Math.max(0,80-minimumTransparency[0]));alpha.setProgress(Math.max(0,Math.min(alpha.getMax(),100-prefs.getInt("overlayAlpha",85)-minimumTransparency[0])));body.addView(alpha);
         TextView preview=new TextView(this);preview.setGravity(Gravity.CENTER);preview.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);preview.setText(Math.round(displaySpeed(83))+" "+speedUnit());preview.setTextColor(speedColour());preview.setBackgroundColor(0xff101820);body.addView(preview,new LinearLayout.LayoutParams(-1,dp(80)));
-        Runnable update=()->{sizeText.setText("Size: "+(64+size.getProgress())+" dp");alphaText.setText("Transparency: "+(minimumTransparency+alpha.getProgress())+"%");preview.setTextSize((64+size.getProgress())*.24f);preview.setAlpha((100-minimumTransparency-alpha.getProgress())/100f);};
+        Runnable update=()->{sizeText.setText("Size: "+(64+size.getProgress())+" dp");alphaText.setText("Transparency: "+(minimumTransparency[0]+alpha.getProgress())+"%");preview.setTextSize((64+size.getProgress())*.24f);preview.setAlpha((100-minimumTransparency[0]-alpha.getProgress())/100f);};
         SeekBar.OnSeekBarChangeListener listener=new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}public void onProgressChanged(SeekBar b,int p,boolean u){update.run();}};
-        size.setOnSeekBarChangeListener(listener);alpha.setOnSeekBarChangeListener(listener);update.run();
+        size.setOnSeekBarChangeListener(listener);alpha.setOnSeekBarChangeListener(listener);
+        touchThrough.setOnCheckedChangeListener((button,checked)->{int old=minimumTransparency[0]+alpha.getProgress();minimumTransparency[0]=checked?safeMinimum:0;alpha.setMax(Math.max(0,80-minimumTransparency[0]));alpha.setProgress(Math.max(0,Math.min(alpha.getMax(),old-minimumTransparency[0])));update.run();});update.run();
         new AlertDialog.Builder(this).setTitle("Floating speedometer").setView(body).setNegativeButton("Cancel",null).setNeutralButton("Reset position",(d,w)->{prefs.edit().remove("overlayX").remove("overlayY").apply();}).setPositiveButton("Start overlay",(d,w)->{
-            prefs.edit().putInt("overlaySize",64+size.getProgress()).putInt("overlayAlpha",100-minimumTransparency-alpha.getProgress()).putBoolean("overlayLocked",startLocked.isChecked()).apply();
+            prefs.edit().putInt("overlaySize",64+size.getProgress()).putInt("overlayAlpha",100-minimumTransparency[0]-alpha.getProgress()).putBoolean("overlayLocked",startLocked.isChecked()).putBoolean("overlayTouchThrough",touchThrough.isChecked()).apply();
             if(!android.provider.Settings.canDrawOverlays(this)){
                 new AlertDialog.Builder(this).setTitle("Display over other apps").setMessage("Enable the permission for FW Speedometer, then return and tap FLOAT again.").setNegativeButton("Cancel",null).setPositiveButton("Open settings",(a,b)->startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())))).show();return;
             }
