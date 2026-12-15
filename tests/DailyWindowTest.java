@@ -33,6 +33,9 @@ public class DailyWindowTest {
         DailyWindow.sample(day,midnight,midnight+9000,2500,10500,20,30);
         near(day.metres,12.5);near(day.max,108);
         DrivingStats combined=new DrivingStats();combined.merge(day);combined.merge(new DrivingStats(25,1,90));near(combined.average(),67.5);near(combined.max,108);
-        System.out.println("Daily local reset, DST, interval split and aggregation checks passed");
+        near(day.movingSeconds,1);near(day.average(true),45);
+        DailyWindow.sample(day,midnight,midnight+10000,10500,11500,0,0);
+        near(day.seconds,2);near(day.movingSeconds,1);near(day.average(),22.5);near(day.average(true),45);
+        System.out.println("Daily local reset, DST, moving intervals and aggregation checks passed");
     }
 }
