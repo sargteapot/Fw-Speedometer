@@ -42,7 +42,10 @@ public class MainActivity extends Activity implements LocationListener {
     private String vehicleId="default",vehicleName="General";
     private DrivingStats lifetime=new DrivingStats(),otherLifetime=new DrivingStats();
     private double otherTotal;
-    private boolean sessionStats=true;
+    private static final int SAVED=0,SESSION=1,DAILY=2;
+    private int statView=SESSION;
+    private DailyStats daily;
+    private String statViewName(){return statView==SESSION?"SESSION":statView==DAILY?"DAILY":ALL_TIME.equals(vehicleId)?"LIFETIME":"SAVED";}
     private boolean miles=false, mph=false;
     private double totalMetres=0;
     private long lastSave=0;
@@ -65,6 +68,16 @@ public class MainActivity extends Activity implements LocationListener {
         dash.invalidate();publishSpeedNotice();
         handler.postDelayed(this,250);
     }};
+    private final Runnable dailyRefresh=new Runnable(){public void run(){
+        if(daily!=null&&daily.ensure(System.currentTimeMillis())&&dash!=null)dash.invalidate();
+        scheduleDailyRefresh();
+    }};
+    private void scheduleDailyRefresh(){
+        handler.removeCallbacks(dailyRefresh);
+        long now=System.currentTimeMillis();
+        long next=DailyWindow.next(now,java.time.ZoneId.systemDefault(),DailyStats.resetMinute(prefs));
+        handler.postDelayed(dailyRefresh,Math.max(1,Math.min(60000,next-now)));
+    }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         current=new java.lang.ref.WeakReference<>(this);
@@ -169,9 +182,10 @@ public class MainActivity extends Activity implements LocationListener {
     private void resetStatistic(int stat){resetStatistic(stat,false);}
     private void resetStatistic(int stat,boolean savedOnly){
         if(locked||performance||DemoSession.active())return;
-        if(stat==3){sessionStats=!sessionStats;prefs.edit().putBoolean(vk("sessionStats"),sessionStats).apply();dash.invalidate();return;}
-        if((sessionStats&&!savedOnly)||ALL_TIME.equals(vehicleId)){
-            if(sessionStats&&!savedOnly)new AlertDialog.Builder(this).setTitle("Reset session statistics?").setMessage("Reset this session's trip, maximum and average. Saved vehicle and All Time statistics stay unchanged.").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,w)->{DrivingStats.restartSession(SystemClock.elapsedRealtime());dash.invalidate();}).show();
+        if(stat==3){statView=(statView+1)%3;prefs.edit().putInt(vk("statView"),statView).apply();dash.invalidate();return;}
+        if(statView==DAILY&&!savedOnly){Toast.makeText(this,"Daily resets at "+DailyStats.resetLabel(DailyStats.resetMinute(prefs)),Toast.LENGTH_SHORT).show();return;}
+        if((statView==SESSION&&!savedOnly)||ALL_TIME.equals(vehicleId)){
+            if(statView==SESSION&&!savedOnly)new AlertDialog.Builder(this).setTitle("Reset session statistics?").setMessage("Reset this session's trip, maximum and average. Saved vehicle and All Time statistics stay unchanged.").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,w)->{DrivingStats.restartSession(SystemClock.elapsedRealtime());dash.invalidate();}).show();
             return;
         }
         String name=stat==0?"trip distance":stat==1?"maximum speed":"average speed";
@@ -219,7 +233,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private boolean precise(){return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;}
     @Override protected void onResume(){
-        super.onResume();
+        super.onResume();scheduleDailyRefresh();
         if(DemoSession.active()){running=false;handingOff=false;refreshControls();applyScreen();return;}
         if(handingOff||FloatingSpeedService.isActive()){
             FloatingSpeedService.stopForActivity();stopService(new Intent(this,FloatingSpeedService.class));
@@ -230,6 +244,7 @@ public class MainActivity extends Activity implements LocationListener {
         applyScreen();refreshControls();TrackingTile.refresh(this);
     }
     @Override protected void onPause(){
+        handler.removeCallbacks(dailyRefresh);
         if(DemoSession.active()){super.onPause();return;}
         running=false;handler.removeCallbacks(tick);if(lm!=null)lm.removeUpdates(this);clearSpeedNotice();invalidateFix("GPS paused");
         if(!handingOff){
@@ -242,7 +257,7 @@ public class MainActivity extends Activity implements LocationListener {
         }
         super.onPause();TrackingTile.refresh(this);
     }
-    @Override protected void onDestroy(){if(tone!=null)tone.release();if(pendingOverlay.get()==this)pendingOverlay.clear();if(current.get()==this)current.clear();super.onDestroy();}
+    @Override protected void onDestroy(){handler.removeCallbacks(dailyRefresh);if(tone!=null)tone.release();if(pendingOverlay.get()==this)pendingOverlay.clear();if(current.get()==this)current.clear();super.onDestroy();}
     @Override public void onRequestPermissionsResult(int req,String[] permissions,int[] results){super.onRequestPermissionsResult(req,permissions,results);if(req==PERMISSION && running)startGPS();}
     private void startGPS(){
         if(!running||SpeedWidget.paused(this))return;
@@ -278,6 +293,7 @@ public class MainActivity extends Activity implements LocationListener {
             averageMetres+=StatWindow.metres(prevMs,stamp,prevSpeed,s,avgResetMs);
             validSeconds+=StatWindow.seconds(prevMs,stamp,avgResetMs);
         }
+        if(daily!=null)daily.sample(System.currentTimeMillis(),now,prevMs,stamp,prevSpeed,s);
         prevMs=stamp;prevSpeed=s;fixMs=stamp;speed=s*3.6;lifetime.add(0,0,speed);DrivingStats.sessionSpeed(stamp,speed);if(stamp>maxResetMs)max=Math.max(max,speed);accuracy=l.getAccuracy();
         bearing=l.hasBearing()&&speed>4?l.getBearing():Float.NaN;altitude=l.hasAltitude()?l.getAltitude():Double.NaN;
         gps=l.hasSpeedAccuracy()?"GPS available":"GPS speed · accuracy unknown";
@@ -383,14 +399,17 @@ public class MainActivity extends Activity implements LocationListener {
     private String vk(String key){return "vehicle."+vehicleId+"."+key;}
     private double readDouble(String key){try{return Double.parseDouble(prefs.getString(vk(key),"0"));}catch(Exception e){return 0;}}
     private void saveVehicle(){
-        LifetimeStats.write(prefs.edit(),vehicleId,lifetime).putString(vk("trip"),Double.toString(metres)).putString(vk("avgDistance"),Double.toString(averageMetres)).putString(vk("total"),Double.toString(totalMetres)).putString(vk("seconds"),Double.toString(validSeconds)).putString(vk("max"),Double.toString(max))
+        SharedPreferences.Editor e=prefs.edit();
+        if(daily!=null)daily.write(e,System.currentTimeMillis());
+        LifetimeStats.write(e,vehicleId,lifetime).putString(vk("trip"),Double.toString(metres)).putString(vk("avgDistance"),Double.toString(averageMetres)).putString(vk("total"),Double.toString(totalMetres)).putString(vk("seconds"),Double.toString(validSeconds)).putString(vk("max"),Double.toString(max))
           .putInt(vk("mode"),mode).putInt(vk("theme"),theme).putInt(vk("range"),range).putInt(vk("limit"),limit)
           .putBoolean(vk("alerts"),alerts).putBoolean(vk("colourBands"),colourBands).putString(vk("bands"),bands.encode()).apply();
     }
     private void activateVehicle(JSONObject o){
         vehicleId=o.optString("id","default");vehicleName=o.optString("name","General");miles=o.optBoolean("miles",false);
         metres=readDouble("trip");averageMetres=prefs.contains(vk("avgDistance"))?readDouble("avgDistance"):metres;totalMetres=readDouble("total");validSeconds=readDouble("seconds");max=readDouble("max");
-        lifetime=LifetimeStats.read(prefs,vehicleId);sessionStats=prefs.getBoolean(vk("sessionStats"),!ALL_TIME.equals(vehicleId));
+        lifetime=LifetimeStats.read(prefs,vehicleId);daily=new DailyStats(prefs,vehicleId);
+        statView=Math.max(SAVED,Math.min(DAILY,prefs.getInt(vk("statView"),prefs.getBoolean(vk("sessionStats"),!ALL_TIME.equals(vehicleId))?SESSION:SAVED)));
         otherLifetime=new DrivingStats();otherTotal=0;
         if(ALL_TIME.equals(vehicleId)){
             Set<String> seen=new HashSet<>();seen.add(vehicleId);
@@ -403,9 +422,18 @@ public class MainActivity extends Activity implements LocationListener {
         prefs.edit().putString("activeVehicle",vehicleId).apply();
     }
     private double shownTotal(){return totalMetres+(ALL_TIME.equals(vehicleId)?otherTotal:0);}
-    private double shownTrip(){return sessionStats||ALL_TIME.equals(vehicleId)?DrivingStats.session.metres:metres;}
-    private double shownMax(){return sessionStats?DrivingStats.session.max:ALL_TIME.equals(vehicleId)?Math.max(lifetime.max,otherLifetime.max):max;}
-    private double shownAverage(){if(sessionStats)return DrivingStats.session.average();if(ALL_TIME.equals(vehicleId)){double time=lifetime.seconds+otherLifetime.seconds;return time>0?(lifetime.metres+otherLifetime.metres)/time*3.6:Double.NaN;}return validSeconds>0?averageMetres/validSeconds*3.6:Double.NaN;}
+    private DrivingStats dailyForDisplay(){
+        if(daily==null)return new DrivingStats();
+        DrivingStats own=daily.current(System.currentTimeMillis());
+        if(!ALL_TIME.equals(vehicleId))return own;
+        DrivingStats combined=new DrivingStats();combined.merge(own);
+        Set<String> seen=new HashSet<>();seen.add(vehicleId);
+        for(int i=0;i<vehicles.length();i++){JSONObject row=vehicles.optJSONObject(i);if(row==null)continue;String id=row.optString("id");if(!id.isEmpty()&&seen.add(id))combined.merge(daily.other(id));}
+        return combined;
+    }
+    private double shownTrip(DrivingStats day){return statView==DAILY?day.metres:statView==SESSION||ALL_TIME.equals(vehicleId)?DrivingStats.session.metres:metres;}
+    private double shownMax(DrivingStats day){return statView==DAILY?day.max:statView==SESSION?DrivingStats.session.max:ALL_TIME.equals(vehicleId)?Math.max(lifetime.max,otherLifetime.max):max;}
+    private double shownAverage(DrivingStats day){if(statView==DAILY)return day.average();if(statView==SESSION)return DrivingStats.session.average();if(ALL_TIME.equals(vehicleId)){double time=lifetime.seconds+otherLifetime.seconds;return time>0?(lifetime.metres+otherLifetime.metres)/time*3.6:Double.NaN;}return validSeconds>0?averageMetres/validSeconds*3.6:Double.NaN;}
     private double combinedTotal(){double sum=0;Set<String> seen=new HashSet<>();for(int i=0;i<vehicles.length();i++){JSONObject o=vehicles.optJSONObject(i);if(o==null)continue;String id=o.optString("id");if(!id.isEmpty()&&seen.add(id))sum+=LifetimeStats.total(prefs,id);}return sum;}
     private String distanceText(double m,boolean useMiles){return String.format(Locale.US,"%.1f %s",m/(useMiles?1609.344:1000),useMiles?"mi":"km");}
     private void chooseVehicle(){
@@ -532,8 +560,13 @@ public class MainActivity extends Activity implements LocationListener {
         LinearLayout demo=settingSection(body,"Function test","Show a simulated speed sweep without recording driving data.");
         Button demoBtn=settingButton(demo,"Run function test");
         LinearLayout tracking=settingSection(body,"Tracking & widgets","Double tap the speed display or either home widget to start or stop GPS. Paused tracking stays off when the app is reopened.");
-        Switch sessionView=settingSwitch(tracking,"Show session trip, max and average",sessionStats);
-        addLabel(tracking,"Session figures reset when tracking restarts. Tap TOTAL on the full dashboard to switch between session and saved figures. All Time includes every profile and direct All Time driving.");
+        addLabel(tracking,"Statistics view · tap TOTAL on the full dashboard to cycle");
+        Spinner statsView=new Spinner(this);statsView.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{ALL_TIME.equals(vehicleId)?"All time":"Saved","Session","Daily"}));statsView.setSelection(statView);tracking.addView(statsView);
+        addLabel(tracking,"Session resets when tracking restarts. Daily uses local time and survives restarts. All Time includes every profile and direct All Time driving.");
+        final int[] dailyReset={DailyStats.resetMinute(prefs)};
+        Button resetTime=settingButton(tracking,"Daily reset · "+DailyStats.resetLabel(dailyReset[0]));
+        resetTime.setOnClickListener(v->new TimePickerDialog(this,(picker,hour,minute)->{dailyReset[0]=hour*60+minute;resetTime.setText("Daily reset · "+DailyStats.resetLabel(dailyReset[0]));},dailyReset[0]/60,dailyReset[0]%60,android.text.format.DateFormat.is24HourFormat(this)).show());
+        addLabel(tracking,"Default is midnight. Saving a different reset time starts a fresh daily total for all profiles; lifetime and session figures stay unchanged.");
         Switch notice=settingSwitch(tracking,"Live speed notification",SpeedNotice.enabled(this));
         Switch aod=settingSwitch(tracking,"Allow speed on lock screen / AOD",SpeedNotice.lockScreen(this));
         addLabel(tracking,"Live speed uses your phone\u2019s standard notification system. Now Bar and Always On Display availability varies by device. On devices supporting native lock-screen widgets, add FW Speedometer Digital or Analogue from the lock-screen widget picker. No developer options required. "+SpeedNotice.liveUpdateStatus(this));
@@ -554,7 +587,7 @@ public class MainActivity extends Activity implements LocationListener {
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             boolean imperial=units.getSelectedItemPosition()==1;int value;try{int entered=Integer.parseInt(warning.getText().toString());value=entered==SpeedBands.shown(canonicalWarning[0],imperial)?canonicalWarning[0]:SpeedBands.canonical(entered,imperial);}catch(Exception e){value=0;}
             if(value<10||value>300){warning.setError("Enter "+SpeedBands.shown(10,imperial)+" to "+SpeedBands.shown(300,imperial)+" "+SpeedBands.unit(imperial));return;}
-            sessionStats=sessionView.isChecked();prefs.edit().putBoolean(vk("sessionStats"),sessionStats).putBoolean("speedNotification",notice.isChecked()).putBoolean("speedOnLockScreen",aod.isChecked()).putBoolean("offsetTicks",tickStyle.getSelectedItemPosition()==1).apply();clearSpeedNotice();
+            statView=statsView.getSelectedItemPosition();DailyStats.changeReset(prefs,dailyReset[0]);scheduleDailyRefresh();prefs.edit().putInt(vk("statView"),statView).putBoolean("speedNotification",notice.isChecked()).putBoolean("speedOnLockScreen",aod.isChecked()).putBoolean("offsetTicks",tickStyle.getSelectedItemPosition()==1).apply();clearSpeedNotice();
             mph=imperial;limit=value;theme=colours.getSelectedItemPosition();range=rr[ranges.getSelectedItemPosition()];
             awake=keep.isChecked();night=dim.isChecked();alerts=beep.isChecked();autoUpdate=update.isChecked();colourBands=visual.isChecked();bands=draft[0];save();applyScreen();refreshControls();SpeedWidget.sample(this,speed,speedColour());SpeedWidget.renderAll(this);publishSpeedNotice();dialog.dismiss();
         }));dialog.show();
@@ -618,7 +651,7 @@ public class MainActivity extends Activity implements LocationListener {
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         final SegmentDisplay segmentDisplay=new SegmentDisplay();
         private float downX,downY,tapX,tapY;private boolean moved,cancelled;private long downTime,lastTap;private int pressedStat=-1;
-        Dashboard(){super(MainActivity.this);setContentDescription("GPS speedometer. Swipe left or right to change display. Double tap speed to pause or resume GPS. Tap total distance to switch session and saved statistics; tap a statistic to reset where supported.");setFocusable(true);setClickable(true);}
+        Dashboard(){super(MainActivity.this);setContentDescription("GPS speedometer. Swipe left or right to change display. Double tap speed to pause or resume GPS. Tap total distance to switch saved, session and daily statistics; tap a statistic to reset where supported.");setFocusable(true);setClickable(true);}
         private int statisticAt(float x,float y){
             if(performance||minimalMode()||locked)return -1;
             float w=getWidth(),h=getHeight();if(w<=0||h<=0||x<0||x>=w)return -1;
@@ -747,8 +780,9 @@ public class MainActivity extends Activity implements LocationListener {
                 if(DemoSession.active())text(c,DemoSession.label(),w/2,h*.04f,fs*.62f,0xff80baff,true);
                 return;
             }
-            text(c,vehicleName+(sessionStats?" · SESSION":ALL_TIME.equals(vehicleId)?" · LIFETIME":" · SAVED"),w/2,h*.032f,fs*.65f,0xffc0cbd6,true);
-            String tripLabel=sessionStats||ALL_TIME.equals(vehicleId)?"SESSION TRIP":"TRIP ↻",maxLabel=sessionStats?"SESSION MAX":ALL_TIME.equals(vehicleId)?"LIFE MAX":"MAX ↻",avgLabel=sessionStats?"SESSION AVG":ALL_TIME.equals(vehicleId)?"LIFE AVG":"AVG ↻";
+            text(c,vehicleName+" · "+statViewName(),w/2,h*.032f,fs*.65f,0xffc0cbd6,true);
+            DrivingStats day=statView==DAILY?dailyForDisplay():null;
+            String tripLabel=statView==DAILY?"DAILY TRIP":statView==SESSION||ALL_TIME.equals(vehicleId)?"SESSION TRIP":"TRIP ↻",maxLabel=statView==DAILY?"DAILY MAX":statView==SESSION?"SESSION MAX":ALL_TIME.equals(vehicleId)?"LIFE MAX":"MAX ↻",avgLabel=statView==DAILY?"DAILY AVG":statView==SESSION?"SESSION AVG":ALL_TIME.equals(vehicleId)?"LIFE AVG":"AVG ↻";
             float mainX=wide?w*.36f:w/2,mainY=wide?h*.49f:h*.52f;
             if(!wide){
                 float top=h*.045f,th=h*.105f;
@@ -756,13 +790,13 @@ public class MainActivity extends Activity implements LocationListener {
                 tile(c,"HEADING",Float.isFinite(bearing)?num(bearing)+"°":"—",w/3,top,w/3,th,fs);
                 tile(c,"ALTITUDE",num(altitude)+(Double.isFinite(altitude)?" m":""),w*2/3,top,w/3,th,fs);
                 tile(c,"TOTAL ↔",distanceText(shownTotal(),miles),w*.12f,h*.151f,w*.76f,h*.091f,fs*1.16f);
-                tile(c,tripLabel,distanceText(shownTrip(),miles),0,h*.80f,w/3,th,fs);
-                tile(c,maxLabel,num(displaySpeed(shownMax())),w/3,h*.80f,w/3,th,fs);
-                tile(c,avgLabel,num(displaySpeed(shownAverage())),w*2/3,h*.80f,w/3,th,fs);
+                tile(c,tripLabel,distanceText(shownTrip(day),miles),0,h*.80f,w/3,th,fs);
+                tile(c,maxLabel,num(displaySpeed(shownMax(day))),w/3,h*.80f,w/3,th,fs);
+                tile(c,avgLabel,num(displaySpeed(shownAverage(day))),w*2/3,h*.80f,w/3,th,fs);
             }else{
                 float x=w*.72f,tw=w*.28f,th=h*.115f;
                 String[] labels={"TIME","HEADING","ALTITUDE",tripLabel,maxLabel,avgLabel,"TOTAL ↔"};
-                String[] values={new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date()),Float.isFinite(bearing)?num(bearing)+"°":"—",num(altitude),distanceText(shownTrip(),miles),num(displaySpeed(shownMax())),num(displaySpeed(shownAverage())),distanceText(shownTotal(),miles)};
+                String[] values={new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date()),Float.isFinite(bearing)?num(bearing)+"°":"—",num(altitude),distanceText(shownTrip(day),miles),num(displaySpeed(shownMax(day))),num(displaySpeed(shownAverage(day))),distanceText(shownTotal(),miles)};
                 for(int i=0;i<labels.length;i++)tile(c,labels[i],values[i],x,h*.07f+i*th,tw,th,fs);
             }
             if(mode==0){
