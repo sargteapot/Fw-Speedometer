@@ -329,7 +329,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void showSessionHistory(){
         JSONArray rows=SessionHistory.read(prefs);
-        if(rows.length()==0){new AlertDialog.Builder(this).setTitle("Session history").setMessage("Your last ten completed GPS sessions appear here automatically. Stop or reset a session to save it. Daily and lifetime totals are unaffected. Simulated runs and empty sessions are excluded.").setPositiveButton("Close",null).show();return;}
+        if(rows.length()==0){new AlertDialog.Builder(this).setTitle("Session history").setMessage("Your last ten completed GPS sessions appear here automatically. Stop or reset a session to save it. Daily and lifetime totals are unaffected. Simulated runs, empty sessions and sessions below the minimum duration are excluded.").setPositiveButton("Close",null).show();return;}
         java.text.DateFormat format=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,java.text.DateFormat.SHORT);
         String[] entries=new String[rows.length()];
         for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);entries[i]=row==null?"Unavailable":format.format(new Date(row.optLong("start")))+" · "+sessionProfiles(row)+"\n"+sessionSummary(row);}
@@ -592,6 +592,11 @@ public class MainActivity extends Activity implements LocationListener {
         Button demoBtn=settingButton(demo,"Run function test");
         LinearLayout tracking=settingSection(body,"Tracking & widgets","Double tap the speed display or either home widget to start or stop GPS. Paused tracking stays off when the app is reopened.");
         settingButton(tracking,"Session history · last ten").setOnClickListener(v->showSessionHistory());
+        addLabel(tracking,"Minimum session duration to save to history");
+        Spinner historyMinimum=new Spinner(this);
+        historyMinimum.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"No minimum","15 seconds","30 seconds","1 minute (default)","2 minutes","5 minutes","10 minutes"}));
+        historyMinimum.setSelection(SessionHistoryPolicy.selection(SessionHistory.minimumSeconds(prefs)));tracking.addView(historyMinimum);
+        addLabel(tracking,"Only completed sessions with at least this much valid GPS tracking time are added to history. Shorter sessions still contribute to daily and lifetime statistics.");
         addLabel(tracking,"Statistics view · tap TOTAL on the full dashboard to cycle");
         Spinner statsView=new Spinner(this);statsView.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{ALL_TIME.equals(vehicleId)?"All time":"Saved","Session","Daily"}));statsView.setSelection(statView);tracking.addView(statsView);
         addLabel(tracking,"Session resets when tracking restarts. Daily uses local time and survives restarts. All Time includes every profile and direct All Time driving.");
@@ -619,7 +624,7 @@ public class MainActivity extends Activity implements LocationListener {
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             boolean imperial=units.getSelectedItemPosition()==1;int value;try{int entered=Integer.parseInt(warning.getText().toString());value=entered==SpeedBands.shown(canonicalWarning[0],imperial)?canonicalWarning[0]:SpeedBands.canonical(entered,imperial);}catch(Exception e){value=0;}
             if(value<10||value>300){warning.setError("Enter "+SpeedBands.shown(10,imperial)+" to "+SpeedBands.shown(300,imperial)+" "+SpeedBands.unit(imperial));return;}
-            statView=statsView.getSelectedItemPosition();DailyStats.changeReset(prefs,dailyReset[0]);scheduleDailyRefresh();prefs.edit().putInt(vk("statView"),statView).putBoolean("speedNotification",notice.isChecked()).putBoolean("speedOnLockScreen",aod.isChecked()).putBoolean("offsetTicks",tickStyle.getSelectedItemPosition()==1).apply();clearSpeedNotice();
+            statView=statsView.getSelectedItemPosition();DailyStats.changeReset(prefs,dailyReset[0]);scheduleDailyRefresh();prefs.edit().putInt(vk("statView"),statView).putInt("sessionHistoryMinimumSeconds",SessionHistoryPolicy.OPTIONS[historyMinimum.getSelectedItemPosition()]).putBoolean("speedNotification",notice.isChecked()).putBoolean("speedOnLockScreen",aod.isChecked()).putBoolean("offsetTicks",tickStyle.getSelectedItemPosition()==1).apply();clearSpeedNotice();
             mph=imperial;limit=value;theme=colours.getSelectedItemPosition();range=rr[ranges.getSelectedItemPosition()];
             awake=keep.isChecked();night=dim.isChecked();alerts=beep.isChecked();autoUpdate=update.isChecked();colourBands=visual.isChecked();bands=draft[0];save();applyScreen();refreshControls();SpeedWidget.sample(this,speed,speedColour());SpeedWidget.renderAll(this);publishSpeedNotice();dialog.dismiss();
         }));dialog.show();
