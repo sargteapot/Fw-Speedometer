@@ -2,6 +2,8 @@ package nz.co.fordwalls.speedometer;
 
 /** Keep window alpha independent of position lock; only click-through needs a cap. */
 final class OverlayOpacity {
+    static final long TEMPORARY_MS=5000L;
+    static float temporaryRequested(float requested){return Math.min(clamp(requested),.35f);}
     private static float clamp(float value){return Math.max(0f,Math.min(1f,value));}
     static float requested(int percent){return Math.max(20,Math.min(100,percent))/100f;}
     static float window(float limit){return clamp(limit);}
