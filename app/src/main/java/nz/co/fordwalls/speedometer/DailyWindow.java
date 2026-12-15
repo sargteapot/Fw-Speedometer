@@ -25,7 +25,7 @@ final class DailyWindow {
         if(wallStamp<boundaryWall)return;
         long cutoff=stamp-(wallStamp-boundaryWall);
         if(from>0&&stamp>from&&stamp-from<=5000&&Double.isFinite(oldSpeed)){
-            out.add(StatWindow.metres(from,stamp,oldSpeed,speed,cutoff),StatWindow.seconds(from,stamp,cutoff),0);
+            out.addInterval(from,stamp,oldSpeed,speed,cutoff);
         }
         out.add(0,0,speed*3.6);
     }
