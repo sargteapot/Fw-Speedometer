@@ -363,7 +363,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
             double dt=(stamp-lastStamp)/1000.0,d=(last+s)*.5*dt;metres+=d;total+=d;averageMetres+=d;seconds+=dt;lifetime.add(d,dt,s*3.6);DrivingStats.sessionInterval(lastStamp,stamp,last,s);
         }
         if(daily!=null)daily.sample(System.currentTimeMillis(),now,lastStamp,stamp,last,s);
-        lastStamp=fix=stamp;last=s;double kmh=s*3.6;max=Math.max(max,kmh);lifetime.add(0,0,kmh);DrivingStats.sessionSpeed(stamp,kmh);
+        lastStamp=fix=stamp;last=s;double kmh=s*3.6;max=Math.max(max,kmh);lifetime.add(0,0,kmh);DrivingStats.sessionSpeed(stamp,kmh);SessionHistory.note(vehicleId,System.currentTimeMillis()-(now-stamp));
         int color=colours?bands.displayColour(kmh,mph):baseColour;
         if(widget!=null)widget.setReading(Long.toString(Math.round(SpeedBands.display(kmh,mph))),SpeedBands.unit(mph),color);
         SpeedWidget.sample(this,kmh,color);publishSpeedNotice();
@@ -374,13 +374,14 @@ public final class FloatingSpeedService extends Service implements LocationListe
         if(demoOnly||!started||prefs==null)return;
         SharedPreferences.Editor e=prefs.edit();
         if(daily!=null)daily.write(e,System.currentTimeMillis());
+        SessionHistory.checkpoint(e);
         LifetimeStats.write(e,vehicleId,lifetime).putString(key("trip"),Double.toString(metres)).putString(key("avgDistance"),Double.toString(averageMetres)).putString(key("total"),Double.toString(total)).putString(key("seconds"),Double.toString(seconds)).putString(key("max"),Double.toString(max)).apply();
     }
     private void shutdown(){shutdown(false);}
     private void shutdown(boolean keepWidget){
         if(closing)return;closing=true;handler.removeCallbacksAndMessages(null);
         if(demoOnly){DemoSession.end();SpeedWidget.setEnabled(this,false);MainActivity.refreshDemo(this);}
-        if(lm!=null)lm.removeUpdates(this);persist();rememberPosition();hideAdjustments();
+        if(lm!=null)lm.removeUpdates(this);persist();if(started&&!demoOnly&&!keepWidget&&prefs!=null)SessionHistory.finish(prefs);rememberPosition();hideAdjustments();
         if(widget!=null&&wm!=null){try{wm.removeView(widget);}catch(RuntimeException ignored){}}
         widget=null;positionLoaded=false;if(tone!=null){tone.release();tone=null;}
         if(active==this)active=null;
