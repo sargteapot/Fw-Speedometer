@@ -24,7 +24,7 @@ final class SessionHistory {
         try{
             JSONArray vehicles=new JSONArray();for(String profile:profiles)vehicles.put(profile);
             return new JSONObject().put("id",id).put("start",first).put("end",last)
-                .put("metres",s.metres).put("seconds",s.seconds).put("max",s.max).put("profiles",vehicles);
+                .put("metres",s.metres).put("seconds",s.seconds).put("max",s.max).put("movingMetres",s.movingMetres).put("movingSeconds",s.movingSeconds).put("profiles",vehicles);
         }catch(JSONException e){return null;}
     }
     static JSONArray read(SharedPreferences p){
