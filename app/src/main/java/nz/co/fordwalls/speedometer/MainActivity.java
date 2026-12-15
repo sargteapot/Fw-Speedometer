@@ -29,7 +29,7 @@ public class MainActivity extends Activity implements LocationListener {
     private Dashboard dash;
     private AppUpdater updater;
     private LinearLayout controls;
-    private Button modeBtn, lockBtn, settingsBtn, vehicleBtn, performanceBtn, runBtn, floatBtn, historyBtn;
+    private Button modeBtn, lockBtn, settingsBtn, vehicleBtn, performanceBtn, runBtn, floatBtn, historyBtn, moreBtn;
     private String testId;
     private boolean handingOff=false;
     private static java.lang.ref.WeakReference<MainActivity> current=new java.lang.ref.WeakReference<>(null);
@@ -98,8 +98,8 @@ public class MainActivity extends Activity implements LocationListener {
         dash=new Dashboard(); root.addView(dash,new LinearLayout.LayoutParams(-1,0,1));
         controls=new LinearLayout(this); controls.setGravity(Gravity.CENTER); controls.setPadding(dp(6),dp(3),dp(6),dp(8));
         modeBtn=button("MODE"); lockBtn=button("LOCK"); settingsBtn=button("SETTINGS");
-        vehicleBtn=button("VEHICLE");performanceBtn=button("TESTS");runBtn=button("ARM");floatBtn=button("FLOAT");historyBtn=button("HISTORY");
-        for(Button b:new Button[]{modeBtn,vehicleBtn,performanceBtn,floatBtn,lockBtn,settingsBtn,runBtn,historyBtn}){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(49),1);lp.setMargins(dp(2),0,dp(2),0);controls.addView(b,lp);}
+        vehicleBtn=button("VEHICLE");performanceBtn=button("TESTS");runBtn=button("ARM");floatBtn=button("FLOAT");historyBtn=button("HISTORY");moreBtn=button("MORE");
+        for(Button b:new Button[]{vehicleBtn,floatBtn,performanceBtn,runBtn,historyBtn,lockBtn,moreBtn}){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(49),1);lp.setMargins(dp(2),0,dp(2),0);controls.addView(b,lp);}
         root.addView(controls,new LinearLayout.LayoutParams(-1,-2)); setContentView(root);
         root.setOnApplyWindowInsetsListener((v,insets)->{
             if(Build.VERSION.SDK_INT>=28 && insets.getDisplayCutout()!=null){
@@ -109,6 +109,7 @@ public class MainActivity extends Activity implements LocationListener {
             return insets;
         });root.requestApplyInsets();
         modeBtn.setOnClickListener(v->cycle());
+        moreBtn.setOnClickListener(v->showMoreControls());
         lockBtn.setOnClickListener(v->{if(!locked){locked=true;refreshControls();}else Toast.makeText(this,"Hold to unlock",Toast.LENGTH_SHORT).show();});
         lockBtn.setOnLongClickListener(v->{locked=false;refreshControls();return true;});
         settingsBtn.setOnClickListener(v->settings());
@@ -150,13 +151,27 @@ public class MainActivity extends Activity implements LocationListener {
         modeBtn.setText(mode==0?"DIGITAL":mode==1?"ANALOGUE":mode==2?"MIN\nDIGITAL":"MIN\nANALOGUE");
         lockBtn.setText(locked?"HOLD TO UNLOCK":"LOCK");
         modeBtn.setEnabled(!locked); settingsBtn.setEnabled(!locked&&!DemoSession.active());vehicleBtn.setEnabled(!locked&&!DemoSession.active());performanceBtn.setEnabled(!locked&&!DemoSession.active());runBtn.setEnabled(!locked&&!SpeedWidget.paused(this));floatBtn.setEnabled(!locked&&!handingOff&&!SpeedWidget.paused(this)&&!DemoSession.active());
-        floatBtn.setVisibility(performance?View.GONE:View.VISIBLE);modeBtn.setVisibility(performance?View.GONE:View.VISIBLE);vehicleBtn.setVisibility(performance?View.GONE:View.VISIBLE);settingsBtn.setVisibility(performance?View.GONE:View.VISIBLE);
-        historyBtn.setVisibility(View.VISIBLE);historyBtn.setEnabled(!locked&&!run.active()&&!DemoSession.active());
+        floatBtn.setVisibility(performance?View.GONE:View.VISIBLE);vehicleBtn.setVisibility(performance?View.GONE:View.VISIBLE);
+        moreBtn.setVisibility(performance?View.GONE:View.VISIBLE);moreBtn.setEnabled(!locked);
+        historyBtn.setVisibility(performance?View.VISIBLE:View.GONE);historyBtn.setEnabled(!locked&&!run.active()&&!DemoSession.active());
+        performanceBtn.setVisibility(performance?View.VISIBLE:View.GONE);
         runBtn.setVisibility(performance?View.VISIBLE:View.GONE);performanceBtn.setText(performance?"BACK":"TESTS");runBtn.setText(run.active()?"STOP":"ARM");
-        for(Button b:new Button[]{modeBtn,lockBtn,settingsBtn,vehicleBtn,performanceBtn,runBtn,floatBtn,historyBtn}){
-            b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(2),0,dp(2),0);b.setTextSize(10);b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setLetterSpacing(.025f);b.setTextColor(b.isEnabled()?accent():0xff65707c);b.setBackgroundTintList(null);b.setBackground(controlBackground(b==modeBtn||b==lockBtn&&locked));
+        for(Button b:new Button[]{modeBtn,lockBtn,settingsBtn,vehicleBtn,performanceBtn,runBtn,floatBtn,historyBtn,moreBtn}){
+            b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(2),0,dp(2),0);b.setTextSize(12);b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setLetterSpacing(.025f);b.setTextColor(b.isEnabled()?accent():0xff65707c);b.setBackgroundTintList(null);b.setBackground(controlBackground(b==modeBtn||b==lockBtn&&locked));
         }
         dash.invalidate();
+    }
+    private void showMoreControls(){
+        if(locked||performance)return;
+        ArrayList<String> labels=new ArrayList<>();
+        ArrayList<Button> actions=new ArrayList<>();
+        if(modeBtn.isEnabled()){labels.add("Display mode · "+(mode==0?"Digital":"Analogue"));actions.add(modeBtn);}
+        if(historyBtn.isEnabled()){labels.add("Session history");actions.add(historyBtn);}
+        if(performanceBtn.isEnabled()&&!DemoSession.active()){labels.add("Performance tests");actions.add(performanceBtn);}
+        if(settingsBtn.isEnabled()){labels.add("Settings");actions.add(settingsBtn);}
+        new AlertDialog.Builder(this).setTitle("Speedometer controls").setItems(labels.toArray(new String[0]),(d,i)->{
+            Button action=actions.get(i);if(!locked&&action.isEnabled())action.performClick();
+        }).setNegativeButton("Close",null).show();
     }
     private GradientDrawable controlFace(int top,int bottom,int stroke){
         GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{top,bottom});
