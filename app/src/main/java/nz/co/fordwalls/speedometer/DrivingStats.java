@@ -11,5 +11,11 @@ final class DrivingStats {
     double average(){return seconds>0?metres/seconds*3.6:Double.NaN;}
     // Activity and foreground service share one main-thread session. Process restart is a fresh session.
     static DrivingStats session=new DrivingStats();
-    static void restartSession(){session=new DrivingStats();}
+    private static long sessionResetMs;
+    static void restartSession(){restartSession(0);}
+    static void restartSession(long at){session=new DrivingStats();sessionResetMs=at;}
+    static void sessionInterval(long from,long to,double oldSpeed,double newSpeed){
+        session.add(StatWindow.metres(from,to,oldSpeed,newSpeed,sessionResetMs),StatWindow.seconds(from,to,sessionResetMs),0);
+    }
+    static void sessionSpeed(long stamp,double kmh){if(stamp>sessionResetMs)session.add(0,0,kmh);}
 }
