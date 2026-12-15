@@ -16,6 +16,20 @@ public class DrivingStatsTest {
         DrivingStats.sessionSpeed(1400,120);DrivingStats.sessionSpeed(2000,36);
         near(DrivingStats.session.metres,5);near(DrivingStats.session.seconds,.5);near(DrivingStats.session.max,36);
         near(all.metres,7000);near(all.max,90);
-        System.out.println("Weighted lifetime totals and independent session reset tests passed");
+        DrivingStats moving=new DrivingStats();
+        moving.addInterval(1000,2000,10,10,0);
+        moving.addInterval(2000,3000,10,0,0);
+        moving.addInterval(3000,4000,0,0,0);
+        near(moving.metres,15);near(moving.seconds,3);near(moving.movingMetres,15);near(moving.movingSeconds,2);
+        near(moving.average(),18);near(moving.average(true),27);
+        DrivingStats stationary=new DrivingStats();stationary.addInterval(1000,2000,0,0,0);
+        if(!Double.isNaN(stationary.average(true)))throw new AssertionError("Stationary-only average must be unknown");
+        near(stationary.average(),0);
+        DrivingStats legacy=new DrivingStats(1000,100,60);legacy.merge(moving);
+        near(legacy.average(true),27);
+        DrivingStats second=new DrivingStats(10,1,36,10,1);legacy.merge(second);
+        near(legacy.average(true),30);
+        near(DrivingStats.session.average(true),36);
+        System.out.println("Weighted lifetime, moving average and independent session reset tests passed");
     }
 }
