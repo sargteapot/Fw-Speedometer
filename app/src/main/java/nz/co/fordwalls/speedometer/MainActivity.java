@@ -198,7 +198,7 @@ public class MainActivity extends Activity implements LocationListener {
     static void pauseFromNotification(Context c){
         MainActivity a=current.get();
         if(a!=null&&a.running&&!a.handingOff&&!a.isDestroyed())a.pauseTracking();
-        else{SpeedWidget.setPaused(c,true);SpeedWidget.setEnabled(c,false);FloatingSpeedService.stopWidgetSession(c);c.stopService(new Intent(c,FloatingSpeedService.class));SpeedNotice.clear(c);}
+        else{SpeedWidget.setPaused(c,true);SpeedWidget.setEnabled(c,false);FloatingSpeedService.stopWidgetSession(c);c.stopService(new Intent(c,FloatingSpeedService.class));SessionHistory.finish(c.getSharedPreferences("settings",0));SpeedNotice.clear(c);}
     }
     private void publishSpeedNotice(){
         if(!running||handingOff||SpeedWidget.paused(this)||!SpeedNotice.enabled(this)||!SpeedNotice.allowed(this))return;
@@ -240,7 +240,7 @@ public class MainActivity extends Activity implements LocationListener {
             handingOff=false;loadVehicles();refreshControls();
         }
         clearSpeedNotice();running=!SpeedWidget.paused(this);handler.removeCallbacks(tick);
-        if(running){SpeedWidget.setEnabled(this,SpeedWidget.present(this));startGPS();handler.post(tick);}else{SpeedWidget.setEnabled(this,false);if(lm!=null)lm.removeUpdates(this);invalidateFix("Tracking paused · double tap to resume");}
+        if(running){if(SessionHistory.ended())SessionHistory.restart(prefs,SystemClock.elapsedRealtime());SpeedWidget.setEnabled(this,SpeedWidget.present(this));startGPS();handler.post(tick);}else{SpeedWidget.setEnabled(this,false);if(lm!=null)lm.removeUpdates(this);invalidateFix("Tracking paused · double tap to resume");}
         applyScreen();refreshControls();TrackingTile.refresh(this);
     }
     @Override protected void onPause(){
