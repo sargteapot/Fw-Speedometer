@@ -11,6 +11,10 @@ public class DrivingStatsTest {
         DrivingStats.session.add(0,10,0);near(DrivingStats.session.average(),45);
         DrivingStats.restartSession();near(DrivingStats.session.metres,0);near(DrivingStats.session.max,0);
         if(!Double.isNaN(DrivingStats.session.average()))throw new AssertionError("Empty average must be unknown");
+        DrivingStats.restartSession(1500);
+        DrivingStats.sessionInterval(1000,2000,10,10);
+        DrivingStats.sessionSpeed(1400,120);DrivingStats.sessionSpeed(2000,36);
+        near(DrivingStats.session.metres,5);near(DrivingStats.session.seconds,.5);near(DrivingStats.session.max,36);
         near(all.metres,7000);near(all.max,90);
         System.out.println("Weighted lifetime totals and independent session reset tests passed");
     }
