@@ -126,3 +126,6 @@ Settings > Tracking & widgets > Exclude stationary time from average speed switc
 
 ## v0.38-alpha — simplified driving controls
 Normal dashboard bottom toolbar now shows four larger controls: Vehicle, Float, Lock and More. More contains display mode cycling, session history, performance tests and Settings, using the same actions and enabled-state guards. Swiping between display modes, double-tap tracking, total-tile statistics cycling, lock behavior and minimal fullscreen modes remain unchanged. Dedicated performance toolbar retains Back, Arm/Stop, History and Lock. All visible buttons use larger lettering. No statistic storage or permission changes. Portrait/landscape device layout testing pending.
+
+## v0.39-alpha — respect system rotation lock
+MainActivity now requests fullUser instead of fullSensor. Android's rotation preference is respected, while all supported portrait/landscape orientations remain available with auto-rotate enabled. No new setting, permission, GPS or saved statistics changes. Device test both auto-rotate states, including dashboard and performance layouts.
