@@ -7,6 +7,7 @@ import java.util.*;
 /** A bounded, device-local journal of real tracking sessions, independent of vehicle counters. */
 final class SessionHistory {
     static final int LIMIT=10;
+    static int minimumSeconds(SharedPreferences p){return SessionHistoryPolicy.minimum(p.getInt("sessionHistoryMinimumSeconds",SessionHistoryPolicy.DEFAULT_SECONDS));}
     private static final String HISTORY="drivingSessionHistory",PENDING="drivingSessionPending";
     private static String id;
     private static boolean ended;
@@ -42,7 +43,7 @@ final class SessionHistory {
         if(row==null)row=pending(p);
         JSONArray result=new JSONArray();
         Set<String> seen=new HashSet<>();
-        if(row!=null&&!row.optString("id").isEmpty()&&seen.add(row.optString("id")))result.put(row);
+        if(row!=null&&SessionHistoryPolicy.eligible(row.optDouble("seconds",Double.NaN),minimumSeconds(p))&&!row.optString("id").isEmpty()&&seen.add(row.optString("id")))result.put(row);
         JSONArray old=read(p);
         for(int i=0;i<old.length()&&result.length()<LIMIT;i++){
             JSONObject prior=old.optJSONObject(i);
