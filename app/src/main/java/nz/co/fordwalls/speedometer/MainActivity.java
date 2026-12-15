@@ -171,7 +171,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(locked||performance||DemoSession.active())return;
         if(stat==3){sessionStats=!sessionStats;prefs.edit().putBoolean(vk("sessionStats"),sessionStats).apply();dash.invalidate();return;}
         if((sessionStats&&!savedOnly)||ALL_TIME.equals(vehicleId)){
-            if(sessionStats&&!savedOnly)new AlertDialog.Builder(this).setTitle("Reset session statistics?").setMessage("Reset this session's trip, maximum and average. Saved vehicle and All Time statistics stay unchanged.").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,w)->{DrivingStats.restartSession();prevMs=0;prevSpeed=Double.NaN;dash.invalidate();}).show();
+            if(sessionStats&&!savedOnly)new AlertDialog.Builder(this).setTitle("Reset session statistics?").setMessage("Reset this session's trip, maximum and average. Saved vehicle and All Time statistics stay unchanged.").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,w)->{DrivingStats.restartSession(SystemClock.elapsedRealtime());dash.invalidate();}).show();
             return;
         }
         String name=stat==0?"trip distance":stat==1?"maximum speed":"average speed";
@@ -273,12 +273,12 @@ public class MainActivity extends Activity implements LocationListener {
         }
         if(prevMs>0 && stamp>prevMs && stamp-prevMs<=STALE && Double.isFinite(prevSpeed)){
             double distance=StatWindow.metres(prevMs,stamp,prevSpeed,s,0),duration=StatWindow.seconds(prevMs,stamp,0);
-            totalMetres+=distance;lifetime.add(distance,duration,s*3.6);DrivingStats.session.add(distance,duration,s*3.6);
+            totalMetres+=distance;lifetime.add(distance,duration,s*3.6);DrivingStats.sessionInterval(prevMs,stamp,prevSpeed,s);
             metres+=StatWindow.metres(prevMs,stamp,prevSpeed,s,tripResetMs);
             averageMetres+=StatWindow.metres(prevMs,stamp,prevSpeed,s,avgResetMs);
             validSeconds+=StatWindow.seconds(prevMs,stamp,avgResetMs);
         }
-        prevMs=stamp;prevSpeed=s;fixMs=stamp;speed=s*3.6;lifetime.add(0,0,speed);DrivingStats.session.add(0,0,speed);if(stamp>maxResetMs)max=Math.max(max,speed);accuracy=l.getAccuracy();
+        prevMs=stamp;prevSpeed=s;fixMs=stamp;speed=s*3.6;lifetime.add(0,0,speed);DrivingStats.sessionSpeed(stamp,speed);if(stamp>maxResetMs)max=Math.max(max,speed);accuracy=l.getAccuracy();
         bearing=l.hasBearing()&&speed>4?l.getBearing():Float.NaN;altitude=l.hasAltitude()?l.getAltitude():Double.NaN;
         gps=l.hasSpeedAccuracy()?"GPS available":"GPS speed · accuracy unknown";
         if(alerts && speed>limit && now-lastBeep>3500){
@@ -755,13 +755,13 @@ public class MainActivity extends Activity implements LocationListener {
                 tile(c,"TIME",new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date()),0,top,w/3,th,fs);
                 tile(c,"HEADING",Float.isFinite(bearing)?num(bearing)+"°":"—",w/3,top,w/3,th,fs);
                 tile(c,"ALTITUDE",num(altitude)+(Double.isFinite(altitude)?" m":""),w*2/3,top,w/3,th,fs);
-                tile(c,"TOTAL · TAP TO SWITCH",distanceText(shownTotal(),miles),w*.12f,h*.151f,w*.76f,h*.091f,fs*1.16f);
+                tile(c,"TOTAL ↔",distanceText(shownTotal(),miles),w*.12f,h*.151f,w*.76f,h*.091f,fs*1.16f);
                 tile(c,tripLabel,distanceText(shownTrip(),miles),0,h*.80f,w/3,th,fs);
                 tile(c,maxLabel,num(displaySpeed(shownMax())),w/3,h*.80f,w/3,th,fs);
                 tile(c,avgLabel,num(displaySpeed(shownAverage())),w*2/3,h*.80f,w/3,th,fs);
             }else{
                 float x=w*.72f,tw=w*.28f,th=h*.115f;
-                String[] labels={"TIME","HEADING","ALTITUDE",tripLabel,maxLabel,avgLabel,"TOTAL · TAP TO SWITCH"};
+                String[] labels={"TIME","HEADING","ALTITUDE",tripLabel,maxLabel,avgLabel,"TOTAL ↔"};
                 String[] values={new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date()),Float.isFinite(bearing)?num(bearing)+"°":"—",num(altitude),distanceText(shownTrip(),miles),num(displaySpeed(shownMax())),num(displaySpeed(shownAverage())),distanceText(shownTotal(),miles)};
                 for(int i=0;i<labels.length;i++)tile(c,labels[i],values[i],x,h*.07f+i*th,tw,th,fs);
             }
