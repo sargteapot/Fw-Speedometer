@@ -38,7 +38,7 @@ final class TrackingSwitch {
         if(!SpeedNotice.enabled(c)&&!SpeedWidget.present(c)){
             Toast.makeText(c,"Enable live speed notifications or add a home widget first.",Toast.LENGTH_LONG).show();return;
         }
-        DrivingStats.restartSession();SpeedWidget.setPaused(c,false);SpeedWidget.setEnabled(c,SpeedWidget.present(c));starting=true;
+        SessionHistory.restart(c.getSharedPreferences("settings",0),android.os.SystemClock.elapsedRealtime());SpeedWidget.setPaused(c,false);SpeedWidget.setEnabled(c,SpeedWidget.present(c));starting=true;
         try{c.startForegroundService(new Intent(c,FloatingSpeedService.class).setAction(SpeedWidget.present(c)?FloatingSpeedService.HOME_WIDGET:FloatingSpeedService.STATUS_ONLY));}
         catch(RuntimeException e){startingFinished(c,false);Toast.makeText(c,"Open FW Speedometer to resume tracking.",Toast.LENGTH_LONG).show();}
         TrackingTile.refresh(c);
