@@ -33,6 +33,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private String vehicleId;
     private DrivingStats lifetime=new DrivingStats();
     private DailyStats daily;
+    private DrivingStats savedAverageMoving=new DrivingStats();
     private double metres,total,averageMetres,seconds,max,last=Double.NaN;
     private long lastStamp=0,fix=0,lastSave=0,lastBeep=0,trackingSinceMs;
     private int baseColour,limit;
@@ -78,7 +79,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
             if((!homeOnly&&!Settings.canDrawOverlays(this))||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED||!getSystemService(NotificationManager.class).areNotificationsEnabled())throw new SecurityException();
             prefs=getSharedPreferences("settings",MODE_PRIVATE);mph=prefs.getBoolean("speedMph",false);
             vehicleId=prefs.getString("activeVehicle","default");
-            metres=read("trip");total=read("total");averageMetres=prefs.contains(key("avgDistance"))?read("avgDistance"):metres;seconds=read("seconds");max=read("max");lifetime=LifetimeStats.read(prefs,vehicleId);daily=new DailyStats(prefs,vehicleId);
+            metres=read("trip");total=read("total");averageMetres=prefs.contains(key("avgDistance"))?read("avgDistance"):metres;seconds=read("seconds");max=read("max");lifetime=LifetimeStats.read(prefs,vehicleId);daily=new DailyStats(prefs,vehicleId);savedAverageMoving=new DrivingStats(0,0,0,read("avgMovingDistance"),read("avgMovingSeconds"));
             int theme=prefs.getInt(key("theme"),0);baseColour=theme==1?0xff48baff:theme==2?0xffeff3f7:0xffffa51c;
             colours=prefs.getBoolean(key("colourBands"),true);bands=SpeedBands.decode(prefs.getString(key("bands"),""));limit=prefs.getInt(key("limit"),90);alerts=prefs.getBoolean(key("alerts"),false);
             NotificationManager nm=getSystemService(NotificationManager.class);
@@ -360,7 +361,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         if(now-stamp>5000||stamp>now+1000||!l.hasSpeed()||!l.hasAccuracy()||l.getAccuracy()>40||(l.hasSpeedAccuracy()&&l.getSpeedAccuracyMetersPerSecond()>2.5f)||!Float.isFinite(l.getSpeed())||l.getSpeed()<0){invalidateFix();return;}
         double s=l.getSpeed();if(s<.45)s=0;
         if(lastStamp>0&&stamp>lastStamp&&stamp-lastStamp<=5000&&Double.isFinite(last)){
-            double dt=(stamp-lastStamp)/1000.0,d=(last+s)*.5*dt;metres+=d;total+=d;averageMetres+=d;seconds+=dt;lifetime.add(d,dt,s*3.6);DrivingStats.sessionInterval(lastStamp,stamp,last,s);
+            double dt=(stamp-lastStamp)/1000.0,d=(last+s)*.5*dt;metres+=d;total+=d;averageMetres+=d;seconds+=dt;lifetime.addInterval(lastStamp,stamp,last,s,0);savedAverageMoving.addInterval(lastStamp,stamp,last,s,0);DrivingStats.sessionInterval(lastStamp,stamp,last,s);
         }
         if(daily!=null)daily.sample(System.currentTimeMillis(),now,lastStamp,stamp,last,s);
         lastStamp=fix=stamp;last=s;double kmh=s*3.6;max=Math.max(max,kmh);lifetime.add(0,0,kmh);DrivingStats.sessionSpeed(stamp,kmh);SessionHistory.note(vehicleId,System.currentTimeMillis()-(now-stamp));
@@ -375,7 +376,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         SharedPreferences.Editor e=prefs.edit();
         if(daily!=null)daily.write(e,System.currentTimeMillis());
         SessionHistory.checkpoint(e);
-        LifetimeStats.write(e,vehicleId,lifetime).putString(key("trip"),Double.toString(metres)).putString(key("avgDistance"),Double.toString(averageMetres)).putString(key("total"),Double.toString(total)).putString(key("seconds"),Double.toString(seconds)).putString(key("max"),Double.toString(max)).apply();
+        LifetimeStats.write(e,vehicleId,lifetime).putString(key("avgMovingDistance"),Double.toString(savedAverageMoving.movingMetres)).putString(key("avgMovingSeconds"),Double.toString(savedAverageMoving.movingSeconds)).putString(key("trip"),Double.toString(metres)).putString(key("avgDistance"),Double.toString(averageMetres)).putString(key("total"),Double.toString(total)).putString(key("seconds"),Double.toString(seconds)).putString(key("max"),Double.toString(max)).apply();
     }
     private void shutdown(){shutdown(false);}
     private void shutdown(boolean keepWidget){
