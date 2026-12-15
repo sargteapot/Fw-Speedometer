@@ -31,7 +31,7 @@ final class DailyStats {
     static DrivingStats readCurrent(SharedPreferences p,String id,long period,long revision){
         String k="vehicle."+id+".daily.";
         if(p.getLong(k+"period",Long.MIN_VALUE)!=period||p.getLong(k+"revision",Long.MIN_VALUE)!=revision)return new DrivingStats();
-        return new DrivingStats(number(p,k+"metres"),number(p,k+"seconds"),number(p,k+"max"));
+        return new DrivingStats(number(p,k+"metres"),number(p,k+"seconds"),number(p,k+"max"),number(p,k+"movingMetres"),number(p,k+"movingSeconds"));
     }
     DrivingStats current(long now){ensure(now);return stats;}
     DrivingStats other(String otherId){return readCurrent(prefs,otherId,period,revision);}
@@ -44,6 +44,6 @@ final class DailyStats {
         ensure(now);
         String k="vehicle."+id+".daily.";
         return e.putLong(k+"period",period).putLong(k+"revision",revision)
-            .putString(k+"metres",Double.toString(stats.metres)).putString(k+"seconds",Double.toString(stats.seconds)).putString(k+"max",Double.toString(stats.max));
+            .putString(k+"metres",Double.toString(stats.metres)).putString(k+"seconds",Double.toString(stats.seconds)).putString(k+"max",Double.toString(stats.max)).putString(k+"movingMetres",Double.toString(stats.movingMetres)).putString(k+"movingSeconds",Double.toString(stats.movingSeconds));
     }
 }
