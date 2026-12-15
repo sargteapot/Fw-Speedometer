@@ -305,9 +305,11 @@ public class MainActivity extends Activity implements LocationListener {
     private void overlaySettings(){
         if(locked||handingOff||SpeedWidget.paused(this))return;
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(18),dp(8),dp(18),dp(8));
-        addLabel(body,"Drag to position, then lock from the notification. Turn touch-through off for a solid display that hides the map underneath. Touches outside the widget still work. Adjust while parked.");
+        addLabel(body,"Drag to position, then lock from the notification. With permanent touch-through off, tap the locked widget to make it temporarily transparent and touch-through for five seconds. Tap the underlying app, then the widget restores automatically. Adjust while parked.");
         CheckBox startLocked=check(body,"Start locked in position",prefs.getBoolean("overlayLocked",false));
-        CheckBox touchThrough=check(body,"Allow touches through when locked",prefs.getBoolean("overlayTouchThrough",false));
+        CheckBox touchThrough=check(body,"Always allow touches through when locked",prefs.getBoolean("overlayTouchThrough",false));
+        CheckBox tapThrough=check(body,"Tap for 5 seconds of touch-through",prefs.getBoolean("overlayTapThrough",true));
+        tapThrough.setEnabled(!touchThrough.isChecked());
         TextView sizeText=new TextView(this);body.addView(sizeText);
         SeekBar size=new SeekBar(this);size.setMax(160);size.setProgress(prefs.getInt("overlaySize",112)-64);body.addView(size);
         TextView alphaText=new TextView(this);body.addView(alphaText);
@@ -318,9 +320,9 @@ public class MainActivity extends Activity implements LocationListener {
         Runnable update=()->{sizeText.setText("Size: "+(64+size.getProgress())+" dp");alphaText.setText("Transparency: "+(minimumTransparency[0]+alpha.getProgress())+"%");preview.setTextSize((64+size.getProgress())*.24f);preview.setAlpha((100-minimumTransparency[0]-alpha.getProgress())/100f);};
         SeekBar.OnSeekBarChangeListener listener=new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}public void onProgressChanged(SeekBar b,int p,boolean u){update.run();}};
         size.setOnSeekBarChangeListener(listener);alpha.setOnSeekBarChangeListener(listener);
-        touchThrough.setOnCheckedChangeListener((button,checked)->{int old=minimumTransparency[0]+alpha.getProgress();minimumTransparency[0]=checked?safeMinimum:0;alpha.setMax(Math.max(0,80-minimumTransparency[0]));alpha.setProgress(Math.max(0,Math.min(alpha.getMax(),old-minimumTransparency[0])));update.run();});update.run();
+        touchThrough.setOnCheckedChangeListener((button,checked)->{tapThrough.setEnabled(!checked);int old=minimumTransparency[0]+alpha.getProgress();minimumTransparency[0]=checked?safeMinimum:0;alpha.setMax(Math.max(0,80-minimumTransparency[0]));alpha.setProgress(Math.max(0,Math.min(alpha.getMax(),old-minimumTransparency[0])));update.run();});update.run();
         new AlertDialog.Builder(this).setTitle("Floating speedometer").setView(body).setNegativeButton("Cancel",null).setNeutralButton("Reset position",(d,w)->{prefs.edit().remove("overlayX").remove("overlayY").apply();}).setPositiveButton("Start overlay",(d,w)->{
-            prefs.edit().putInt("overlaySize",64+size.getProgress()).putInt("overlayAlpha",100-minimumTransparency[0]-alpha.getProgress()).putBoolean("overlayLocked",startLocked.isChecked()).putBoolean("overlayTouchThrough",touchThrough.isChecked()).apply();
+            prefs.edit().putInt("overlaySize",64+size.getProgress()).putInt("overlayAlpha",100-minimumTransparency[0]-alpha.getProgress()).putBoolean("overlayLocked",startLocked.isChecked()).putBoolean("overlayTouchThrough",touchThrough.isChecked()).putBoolean("overlayTapThrough",tapThrough.isChecked()).apply();
             if(!android.provider.Settings.canDrawOverlays(this)){
                 new AlertDialog.Builder(this).setTitle("Display over other apps").setMessage("Enable the permission for FW Speedometer, then return and tap FLOAT again.").setNegativeButton("Cancel",null).setPositiveButton("Open settings",(a,b)->startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())))).show();return;
             }
