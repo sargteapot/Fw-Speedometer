@@ -31,6 +31,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private WindowManager.LayoutParams adjustParams;
     private LocationManager lm;
     private String vehicleId;
+    private DrivingStats lifetime=new DrivingStats();
     private double metres,total,averageMetres,seconds,max,last=Double.NaN;
     private long lastStamp=0,fix=0,lastSave=0,lastBeep=0,trackingSinceMs;
     private int baseColour,limit;
@@ -76,7 +77,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
             if((!homeOnly&&!Settings.canDrawOverlays(this))||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED||!getSystemService(NotificationManager.class).areNotificationsEnabled())throw new SecurityException();
             prefs=getSharedPreferences("settings",MODE_PRIVATE);mph=prefs.getBoolean("speedMph",false);
             vehicleId=prefs.getString("activeVehicle","default");
-            metres=read("trip");total=read("total");averageMetres=prefs.contains(key("avgDistance"))?read("avgDistance"):metres;seconds=read("seconds");max=read("max");
+            metres=read("trip");total=read("total");averageMetres=prefs.contains(key("avgDistance"))?read("avgDistance"):metres;seconds=read("seconds");max=read("max");lifetime=LifetimeStats.read(prefs,vehicleId);
             int theme=prefs.getInt(key("theme"),0);baseColour=theme==1?0xff48baff:theme==2?0xffeff3f7:0xffffa51c;
             colours=prefs.getBoolean(key("colourBands"),true);bands=SpeedBands.decode(prefs.getString(key("bands"),""));limit=prefs.getInt(key("limit"),90);alerts=prefs.getBoolean(key("alerts"),false);
             NotificationManager nm=getSystemService(NotificationManager.class);
@@ -358,16 +359,16 @@ public final class FloatingSpeedService extends Service implements LocationListe
         if(now-stamp>5000||stamp>now+1000||!l.hasSpeed()||!l.hasAccuracy()||l.getAccuracy()>40||(l.hasSpeedAccuracy()&&l.getSpeedAccuracyMetersPerSecond()>2.5f)||!Float.isFinite(l.getSpeed())||l.getSpeed()<0){invalidateFix();return;}
         double s=l.getSpeed();if(s<.45)s=0;
         if(lastStamp>0&&stamp>lastStamp&&stamp-lastStamp<=5000&&Double.isFinite(last)){
-            double dt=(stamp-lastStamp)/1000.0,d=(last+s)*.5*dt;metres+=d;total+=d;averageMetres+=d;seconds+=dt;
+            double dt=(stamp-lastStamp)/1000.0,d=(last+s)*.5*dt;metres+=d;total+=d;averageMetres+=d;seconds+=dt;lifetime.add(d,dt,s*3.6);DrivingStats.session.add(d,dt,s*3.6);
         }
-        lastStamp=fix=stamp;last=s;double kmh=s*3.6;max=Math.max(max,kmh);
+        lastStamp=fix=stamp;last=s;double kmh=s*3.6;max=Math.max(max,kmh);lifetime.add(0,0,kmh);DrivingStats.session.add(0,0,kmh);
         int color=colours?bands.displayColour(kmh,mph):baseColour;
         if(widget!=null)widget.setReading(Long.toString(Math.round(SpeedBands.display(kmh,mph))),SpeedBands.unit(mph),color);
         SpeedWidget.sample(this,kmh,color);publishSpeedNotice();
         if(alerts&&kmh>limit&&now-lastBeep>3500){lastBeep=now;try{if(tone==null)tone=new ToneGenerator(AudioManager.STREAM_MUSIC,55);tone.startTone(ToneGenerator.TONE_PROP_BEEP,180);}catch(RuntimeException ignored){}}
         if(now-lastSave>10000){lastSave=now;persist();}
     }
-    private void persist(){if(!demoOnly&&started&&prefs!=null)prefs.edit().putString(key("trip"),Double.toString(metres)).putString(key("avgDistance"),Double.toString(averageMetres)).putString(key("total"),Double.toString(total)).putString(key("seconds"),Double.toString(seconds)).putString(key("max"),Double.toString(max)).apply();}
+    private void persist(){if(!demoOnly&&started&&prefs!=null)LifetimeStats.write(prefs.edit(),vehicleId,lifetime).putString(key("trip"),Double.toString(metres)).putString(key("avgDistance"),Double.toString(averageMetres)).putString(key("total"),Double.toString(total)).putString(key("seconds"),Double.toString(seconds)).putString(key("max"),Double.toString(max)).apply();}
     private void shutdown(){shutdown(false);}
     private void shutdown(boolean keepWidget){
         if(closing)return;closing=true;handler.removeCallbacksAndMessages(null);
