@@ -17,7 +17,7 @@ final class DailyStats {
         int next=DailyWindow.minute(minutes);
         if(next==resetMinute(p))return;
         // A changed schedule starts a fresh daily bucket for all profiles, including inactive ones.
-        p.edit().putInt("dailyResetMinute",next).putLong("dailyResetRevision",revision(p)+1).apply();
+        p.edit().putInt("dailyResetMinute",next).putLong("dailyResetRevision",revision(p)+1).putLong("dailyResetChangedAt",System.currentTimeMillis()).apply();
     }
     boolean ensure(long now){
         long start=DailyWindow.start(now,ZoneId.systemDefault(),resetMinute(prefs)),rev=revision(prefs);
@@ -37,7 +37,8 @@ final class DailyStats {
     DrivingStats other(String otherId){return readCurrent(prefs,otherId,period,revision);}
     void sample(long nowWall,long nowElapsed,long from,long stamp,double oldSpeed,double speed){
         ensure(nowWall);
-        DailyWindow.sample(stats,period,nowWall-(nowElapsed-stamp),from,stamp,oldSpeed,speed);
+        long cutoff=Math.max(period,Math.min(nowWall,prefs.getLong("dailyResetChangedAt",Long.MIN_VALUE)));
+        DailyWindow.sample(stats,cutoff,nowWall-(nowElapsed-stamp),from,stamp,oldSpeed,speed);
     }
     SharedPreferences.Editor write(SharedPreferences.Editor e,long now){
         ensure(now);
