@@ -9,6 +9,8 @@ final class SessionHistory {
     static final int LIMIT=10;
     private static final String HISTORY="drivingSessionHistory",PENDING="drivingSessionPending";
     private static String id;
+    private static boolean ended;
+    static boolean ended(){return ended;}
     private static long first,last;
     private static final LinkedHashSet<String> profiles=new LinkedHashSet<>();
     static void note(String vehicle,long wallStamp){
@@ -47,9 +49,9 @@ final class SessionHistory {
             if(prior!=null&&!prior.optString("id").isEmpty()&&seen.add(prior.optString("id")))result.put(prior);
         }
         p.edit().putString(HISTORY,result.toString()).remove(PENDING).apply();
-        id=null;first=last=0;profiles.clear();
+        id=null;first=last=0;profiles.clear();ended=true;
     }
     static void restart(SharedPreferences p,long elapsed){
-        finish(p);DrivingStats.restartSession(elapsed);
+        finish(p);DrivingStats.restartSession(elapsed);ended=false;
     }
 }
