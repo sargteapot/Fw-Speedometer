@@ -35,7 +35,7 @@ jobs:
           java -cp /tmp/fw-tests nz.co.fordwalls.speedometer.StatWindowTest
       - name: Test combined lifetime and session statistics
         run: |
-          javac -d /tmp/fw-tests app/src/main/java/nz/co/fordwalls/speedometer/DrivingStats.java tests/DrivingStatsTest.java
+          javac -cp /tmp/fw-tests -d /tmp/fw-tests app/src/main/java/nz/co/fordwalls/speedometer/DrivingStats.java tests/DrivingStatsTest.java
           java -cp /tmp/fw-tests nz.co.fordwalls.speedometer.DrivingStatsTest
       - name: Test demo and dial tick geometry
         run: |
