@@ -37,6 +37,10 @@ jobs:
         run: |
           javac -cp /tmp/fw-tests -d /tmp/fw-tests app/src/main/java/nz/co/fordwalls/speedometer/DrivingStats.java tests/DrivingStatsTest.java
           java -cp /tmp/fw-tests nz.co.fordwalls.speedometer.DrivingStatsTest
+      - name: Test daily reset time and daylight saving
+        run: |
+          javac -cp /tmp/fw-tests -d /tmp/fw-tests app/src/main/java/nz/co/fordwalls/speedometer/DailyWindow.java tests/DailyWindowTest.java
+          java -cp /tmp/fw-tests nz.co.fordwalls.speedometer.DailyWindowTest
       - name: Test demo and dial tick geometry
         run: |
           javac -d /tmp/fw-tests app/src/main/java/nz/co/fordwalls/speedometer/DemoSweep.java app/src/main/java/nz/co/fordwalls/speedometer/DialTicks.java tests/DemoSweepTest.java
