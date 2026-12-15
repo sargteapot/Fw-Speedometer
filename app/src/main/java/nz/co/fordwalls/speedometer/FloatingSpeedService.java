@@ -359,9 +359,9 @@ public final class FloatingSpeedService extends Service implements LocationListe
         if(now-stamp>5000||stamp>now+1000||!l.hasSpeed()||!l.hasAccuracy()||l.getAccuracy()>40||(l.hasSpeedAccuracy()&&l.getSpeedAccuracyMetersPerSecond()>2.5f)||!Float.isFinite(l.getSpeed())||l.getSpeed()<0){invalidateFix();return;}
         double s=l.getSpeed();if(s<.45)s=0;
         if(lastStamp>0&&stamp>lastStamp&&stamp-lastStamp<=5000&&Double.isFinite(last)){
-            double dt=(stamp-lastStamp)/1000.0,d=(last+s)*.5*dt;metres+=d;total+=d;averageMetres+=d;seconds+=dt;lifetime.add(d,dt,s*3.6);DrivingStats.session.add(d,dt,s*3.6);
+            double dt=(stamp-lastStamp)/1000.0,d=(last+s)*.5*dt;metres+=d;total+=d;averageMetres+=d;seconds+=dt;lifetime.add(d,dt,s*3.6);DrivingStats.sessionInterval(lastStamp,stamp,last,s);
         }
-        lastStamp=fix=stamp;last=s;double kmh=s*3.6;max=Math.max(max,kmh);lifetime.add(0,0,kmh);DrivingStats.session.add(0,0,kmh);
+        lastStamp=fix=stamp;last=s;double kmh=s*3.6;max=Math.max(max,kmh);lifetime.add(0,0,kmh);DrivingStats.sessionSpeed(stamp,kmh);
         int color=colours?bands.displayColour(kmh,mph):baseColour;
         if(widget!=null)widget.setReading(Long.toString(Math.round(SpeedBands.display(kmh,mph))),SpeedBands.unit(mph),color);
         SpeedWidget.sample(this,kmh,color);publishSpeedNotice();
