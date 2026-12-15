@@ -16,6 +16,11 @@ public class OverlayOpacityTest {
         near(OverlayOpacity.visible(1f,OverlayOpacity.windowForMode(false,.8f)),1f);
         near(OverlayOpacity.visible(1f,OverlayOpacity.windowForMode(true,.8f)),.8f);
         near(OverlayOpacity.requested(0),.2f);
+        if(OverlayOpacity.TEMPORARY_MS!=5000L)throw new AssertionError("Temporary touch duration");
+        near(OverlayOpacity.temporaryRequested(1f),.35f);
+        near(OverlayOpacity.temporaryRequested(.2f),.2f);
+        near(OverlayOpacity.visible(OverlayOpacity.temporaryRequested(1f),OverlayOpacity.windowForMode(true,.8f)),.35f);
+        near(OverlayOpacity.visible(1f,OverlayOpacity.windowForMode(false,.8f)),1f);
         near(OverlayOpacity.requested(110),1f);
         if(OverlayOpacity.maximumPercent(.8f)!=80||OverlayOpacity.maximumPercent(1f)!=100)throw new AssertionError("Slider maximum");
         System.out.println("Fixed window opacity and pixel alpha tests passed");
