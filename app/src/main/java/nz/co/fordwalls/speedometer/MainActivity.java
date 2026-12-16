@@ -161,17 +161,78 @@ public class MainActivity extends Activity implements LocationListener {
         }
         dash.invalidate();
     }
+    // Shared, responsive FW panels: fixed actions, bounded scrolling content, no platform grey shell.
+    private TextView panelText(LinearLayout parent,String value,int size,int colour,boolean bold){
+        TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(colour);
+        t.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));parent.addView(t,new LinearLayout.LayoutParams(-1,-2));return t;
+    }
+    private LinearLayout panelColumn(){
+        LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;
+    }
+    private GradientDrawable roundedPanel(int colour,int stroke,int radius){
+        GradientDrawable g=new GradientDrawable();g.setColor(colour);g.setCornerRadius(dp(radius));if(stroke!=0)g.setStroke(dp(1),stroke);return g;
+    }
+    private LinearLayout panelCard(LinearLayout parent){
+        LinearLayout card=panelColumn();card.setPadding(dp(14),dp(10),dp(14),dp(10));
+        card.setBackground(roundedPanel(0xff151e27,0xff28343f,16));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(5),0,dp(5));parent.addView(card,lp);return card;
+    }
+    private final class FwPanel {
+        final Dialog dialog=new Dialog(MainActivity.this);
+        final LinearLayout root=panelColumn(),body=panelColumn(),actions=panelColumn();
+        FwPanel(String title,String subtitle,boolean sheet){
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            root.setPadding(dp(18),dp(16),dp(18),dp(12));
+            root.setBackground(roundedPanel(0xff0e151c,0xff28343f,24));
+            if(sheet){View handle=new View(MainActivity.this);handle.setBackground(roundedPanel(0xff4d5e6c,0,3));LinearLayout.LayoutParams h=new LinearLayout.LayoutParams(dp(36),dp(4));h.gravity=Gravity.CENTER_HORIZONTAL;h.bottomMargin=dp(12);root.addView(handle,h);}
+            panelText(root,title,21,0xffedf3f8,true);
+            if(subtitle!=null){TextView t=panelText(root,subtitle,13,0xffaebdca,false);t.setPadding(0,dp(4),0,dp(8));}
+            else root.setPadding(dp(18),dp(18),dp(18),dp(12));
+            ScrollView sc=new ScrollView(MainActivity.this){
+                @Override protected void onMeasure(int w,int h){
+                    int screen=getResources().getDisplayMetrics().heightPixels;
+                    int limit=Math.max(dp(100),Math.min(dp(570),screen-dp(200)));
+                    int available=View.MeasureSpec.getMode(h)==View.MeasureSpec.UNSPECIFIED?limit:Math.min(limit,View.MeasureSpec.getSize(h));
+                    super.onMeasure(w,View.MeasureSpec.makeMeasureSpec(available,View.MeasureSpec.AT_MOST));
+                }
+            };
+            sc.setFillViewport(false);sc.setVerticalScrollBarEnabled(false);sc.addView(body,new ScrollView.LayoutParams(-1,-2));root.addView(sc,new LinearLayout.LayoutParams(-1,-2));
+            root.addView(actions,new LinearLayout.LayoutParams(-1,-2));dialog.setContentView(root);
+            dialog.setCanceledOnTouchOutside(true);
+            Window w=dialog.getWindow();if(w!=null){w.setBackgroundDrawableResource(android.R.color.transparent);w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);w.setDimAmount(.58f);w.setGravity(sheet?Gravity.BOTTOM:Gravity.CENTER);}
+        }
+        void show(){
+            dialog.show();Window w=dialog.getWindow();
+            if(w!=null){int width=Math.min(dp(520),getResources().getDisplayMetrics().widthPixels-dp(24));w.setLayout(width,-2);}
+        }
+        void close(){dialog.dismiss();}
+    }
+    private Button panelButton(LinearLayout parent,String label,boolean primary,Runnable action){
+        Button b=button(label);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(primary?0xff071018:0xffe3edf4);
+        b.setBackgroundTintList(null);b.setBackground(primary?roundedPanel(accent(),0,14):controlBackground(false));
+        b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setPadding(dp(10),dp(8),dp(10),dp(8));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(parent.getOrientation()==LinearLayout.HORIZONTAL?0:-1,-2,parent.getOrientation()==LinearLayout.HORIZONTAL?1:0);
+        lp.setMargins(dp(3),dp(5),dp(3),dp(2));parent.addView(b,lp);b.setOnClickListener(v->action.run());return b;
+    }
+    private void menuRow(FwPanel panel,String symbol,String title,String subtitle,Button action){
+        if(!action.isEnabled())return;
+        LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(12),dp(11),dp(12),dp(11));
+        row.setBackground(controlBackground(false));row.setMinimumHeight(dp(62));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(4),0,dp(4));panel.body.addView(row,lp);
+        TextView icon=new TextView(this);icon.setText(symbol);icon.setTextSize(23);icon.setTextColor(accent());icon.setGravity(Gravity.CENTER);
+        row.addView(icon,new LinearLayout.LayoutParams(dp(36),dp(40)));
+        LinearLayout words=panelColumn();words.setPadding(dp(10),0,dp(6),0);row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+        panelText(words,title,16,0xffedf3f8,true);panelText(words,subtitle,12,0xffaebdca,false);
+        TextView chevron=new TextView(this);chevron.setText("›");chevron.setTextSize(24);chevron.setTextColor(0xffaebdca);row.addView(chevron);
+        row.setContentDescription(title+". "+subtitle);row.setFocusable(true);row.setOnClickListener(v->{panel.close();if(!locked&&action.isEnabled())action.performClick();});
+    }
     private void showMoreControls(){
         if(locked||performance)return;
-        ArrayList<String> labels=new ArrayList<>();
-        ArrayList<Button> actions=new ArrayList<>();
-        if(modeBtn.isEnabled()){labels.add("Display mode · "+(mode==0?"Digital":"Analogue"));actions.add(modeBtn);}
-        if(historyBtn.isEnabled()){labels.add("Session history");actions.add(historyBtn);}
-        if(performanceBtn.isEnabled()&&!DemoSession.active()){labels.add("Performance tests");actions.add(performanceBtn);}
-        if(settingsBtn.isEnabled()){labels.add("Settings");actions.add(settingsBtn);}
-        new AlertDialog.Builder(this).setTitle("Speedometer controls").setItems(labels.toArray(new String[0]),(d,i)->{
-            Button action=actions.get(i);if(!locked&&action.isEnabled())action.performClick();
-        }).setNegativeButton("Close",null).show();
+        FwPanel panel=new FwPanel("Controls","Choose a function",true);
+        menuRow(panel,"◉","Display mode","Current: "+(mode==0?"Digital":"Analogue"),modeBtn);
+        menuRow(panel,"↶","Session history","Recent driving sessions",historyBtn);
+        if(!DemoSession.active())menuRow(panel,"⏱","Performance tests","Closed-course timing",performanceBtn);
+        menuRow(panel,"⚙","Settings","Display, tracking and widgets",settingsBtn);
+        panelButton(panel.actions,"Close",false,panel::close);panel.show();
     }
     private GradientDrawable controlFace(int top,int bottom,int stroke){
         GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{top,bottom});
@@ -346,16 +407,44 @@ public class MainActivity extends Activity implements LocationListener {
         String average=Double.isFinite(avg)?String.format(Locale.getDefault(),"%.1f %s",displaySpeed(avg),speedUnit()):"—";
         return distanceText(s.metres,miles)+" · "+sessionDuration(s.seconds)+"\nMax "+Math.round(displaySpeed(s.max))+" "+speedUnit()+(movingAverage()?" · Moving avg ":" · Avg ")+average;
     }
+    private void sessionMetric(LinearLayout row,String label,String value){
+        LinearLayout cell=panelColumn();cell.setPadding(dp(5),dp(6),dp(5),dp(6));
+        row.addView(cell,new LinearLayout.LayoutParams(0,-2,1));
+        panelText(cell,label,11,0xff9fb0bf,false);
+        panelText(cell,value,16,0xffedf3f8,true);
+    }
     private void showSessionHistory(){
         JSONArray rows=SessionHistory.read(prefs);
-        if(rows.length()==0){new AlertDialog.Builder(this).setTitle("Session history").setMessage("Your last ten completed GPS sessions appear here automatically. Stop or reset a session to save it. Daily and lifetime totals are unaffected. Simulated runs, empty sessions and sessions below the minimum duration are excluded.").setPositiveButton("Close",null).show();return;}
+        FwPanel panel=new FwPanel("Session history",rows.length()+" of "+SessionHistory.LIMIT+" recent sessions · newest first",false);
         java.text.DateFormat format=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,java.text.DateFormat.SHORT);
-        String[] entries=new String[rows.length()];
-        for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);entries[i]=row==null?"Unavailable":format.format(new Date(row.optLong("start")))+" · "+sessionProfiles(row)+"\n"+sessionSummary(row);}
-        new AlertDialog.Builder(this).setTitle("Session history · Last "+SessionHistory.LIMIT).setItems(entries,(d,i)->{
-            JSONObject row=rows.optJSONObject(i);if(row==null)return;
-            new AlertDialog.Builder(this).setTitle(sessionProfiles(row)).setMessage("First GPS fix: "+format.format(new Date(row.optLong("start")))+"\nLast GPS fix: "+format.format(new Date(row.optLong("end")))+"\n\n"+sessionSummary(row)+"\n\nDuration is valid GPS tracking time, including stationary time. Moving average is unavailable for sessions saved before it was introduced.").setNegativeButton("Back",(a,b)->showSessionHistory()).setPositiveButton("Close",null).show();
-        }).setNegativeButton("Close",null).show();
+        if(rows.length()==0){LinearLayout card=panelCard(panel.body);panelText(card,"No saved sessions yet",16,0xffedf3f8,true);panelText(card,"Completed GPS sessions appear here once they meet the minimum duration.",13,0xffaebdca,false);}
+        for(int i=0;i<rows.length();i++){
+            JSONObject record=rows.optJSONObject(i);if(record==null)continue;
+            LinearLayout card=panelCard(panel.body);card.setBackground(controlBackground(false));
+            panelText(card,format.format(new Date(record.optLong("start"))),15,accent(),true);
+            panelText(card,sessionProfiles(record),13,0xffaebdca,false);
+            DrivingStats st=new DrivingStats(record.optDouble("metres",0),record.optDouble("seconds",0),record.optDouble("max",0),record.optDouble("movingMetres",0),record.optDouble("movingSeconds",0));
+            TextView distance=panelText(card,distanceText(st.metres,miles),25,0xffedf3f8,true);distance.setPadding(0,dp(6),0,0);
+            panelText(card,sessionDuration(st.seconds),12,0xffaebdca,false);
+            LinearLayout metrics=new LinearLayout(this);metrics.setOrientation(LinearLayout.HORIZONTAL);card.addView(metrics);
+            double avg=st.average(movingAverage());
+            sessionMetric(metrics,"MAX · "+speedUnit(),Long.toString(Math.round(displaySpeed(st.max))));
+            sessionMetric(metrics,(movingAverage()?"MOV AVG":"AVG")+" · "+speedUnit(),Double.isFinite(avg)?String.format(Locale.getDefault(),"%.1f",displaySpeed(avg)):"—");
+            TextView hint=panelText(card,"View details  ›",12,accent(),false);hint.setGravity(Gravity.END);
+            card.setFocusable(true);card.setOnClickListener(v->{panel.close();showSessionDetails(record);});
+        }
+        panelButton(panel.actions,"Close",false,panel::close);panel.show();
+    }
+    private void showSessionDetails(JSONObject record){
+        FwPanel panel=new FwPanel("Session details",sessionProfiles(record),false);
+        java.text.DateFormat format=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,java.text.DateFormat.SHORT);
+        LinearLayout card=panelCard(panel.body);
+        panelText(card,"First GPS fix",12,0xffaebdca,false);panelText(card,format.format(new Date(record.optLong("start"))),16,0xffedf3f8,true);
+        panelText(card,"Last GPS fix",12,0xffaebdca,false);panelText(card,format.format(new Date(record.optLong("end"))),16,0xffedf3f8,true);
+        LinearLayout stats=panelCard(panel.body);panelText(stats,sessionSummary(record),16,0xffedf3f8,true);
+        panelText(stats,"Duration includes stationary GPS time. Moving average is unavailable for older sessions without moving-time data.",12,0xffaebdca,false);
+        LinearLayout footer=new LinearLayout(this);footer.setOrientation(LinearLayout.HORIZONTAL);panel.actions.addView(footer);
+        panelButton(footer,"Back",false,()->{panel.close();showSessionHistory();});panelButton(footer,"Close",false,panel::close);panel.show();
     }
     private void showTestHistory(){
         archiveTest();JSONArray rows=PerformanceHistory.read(prefs,vehicleId);
@@ -382,24 +471,28 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void overlaySettings(){
         if(locked||handingOff||SpeedWidget.paused(this))return;
-        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(18),dp(8),dp(18),dp(8));
-        addLabel(body,"Drag to position, then lock from the notification. With permanent touch-through off, tap the locked widget to make it temporarily transparent and touch-through for five seconds. Tap the underlying app, then the widget restores automatically. Adjust while parked.");
-        CheckBox startLocked=check(body,"Start locked in position",prefs.getBoolean("overlayLocked",false));
-        CheckBox touchThrough=check(body,"Always allow touches through when locked",prefs.getBoolean("overlayTouchThrough",false));
-        CheckBox tapThrough=check(body,"Tap for 5 seconds of touch-through",prefs.getBoolean("overlayTapThrough",true));
+        FwPanel panel=new FwPanel("Floating speedometer","Set up while parked. Drag and lock using the notification.",false);
+        LinearLayout behaviour=panelCard(panel.body);panelText(behaviour,"Behaviour",14,accent(),true);
+        CheckBox startLocked=check(behaviour,"Start locked",prefs.getBoolean("overlayLocked",false));
+        CheckBox touchThrough=check(behaviour,"Always touch-through when locked",prefs.getBoolean("overlayTouchThrough",false));
+        CheckBox tapThrough=check(behaviour,"Tap for 5-second touch-through",prefs.getBoolean("overlayTapThrough",true));
+        ColorStateList checkColours=new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{android.R.attr.state_checked},new int[]{}},new int[]{0xff46515b,accent(),0xff80909d});
+        for(CheckBox b:new CheckBox[]{startLocked,touchThrough,tapThrough}){b.setTextSize(14);b.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{0xff77828c,0xffedf3f8}));b.setButtonTintList(checkColours);b.setMinHeight(dp(44));}
+        panelText(behaviour,"Temporary mode: tap the widget, then the app underneath.",12,0xffaebdca,false);
+        LinearLayout body=panelCard(panel.body);panelText(body,"Appearance",14,accent(),true);
         tapThrough.setEnabled(!touchThrough.isChecked());
-        TextView sizeText=new TextView(this);body.addView(sizeText);
+        TextView sizeText=panelText(body,"",13,0xffd9e4ed,true);
         SeekBar size=new SeekBar(this);size.setMax(160);size.setProgress(prefs.getInt("overlaySize",112)-64);body.addView(size);
-        TextView alphaText=new TextView(this);body.addView(alphaText);
+        TextView alphaText=panelText(body,"",13,0xffd9e4ed,true);
         final int safeMinimum=100-FloatingSpeedService.maximumOpacityPercent(this);
         final int[] minimumTransparency={touchThrough.isChecked()?safeMinimum:0};
         SeekBar alpha=new SeekBar(this);alpha.setMax(Math.max(0,80-minimumTransparency[0]));alpha.setProgress(Math.max(0,Math.min(alpha.getMax(),100-prefs.getInt("overlayAlpha",85)-minimumTransparency[0])));body.addView(alpha);
-        TextView preview=new TextView(this);preview.setGravity(Gravity.CENTER);preview.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);preview.setText(Math.round(displaySpeed(83))+" "+speedUnit());preview.setTextColor(speedColour());preview.setBackgroundColor(0xff101820);body.addView(preview,new LinearLayout.LayoutParams(-1,dp(80)));
-        Runnable update=()->{sizeText.setText("Size: "+(64+size.getProgress())+" dp");alphaText.setText("Transparency: "+(minimumTransparency[0]+alpha.getProgress())+"%");preview.setTextSize((64+size.getProgress())*.24f);preview.setAlpha((100-minimumTransparency[0]-alpha.getProgress())/100f);};
+        TextView preview=new TextView(this);preview.setGravity(Gravity.CENTER);preview.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);preview.setText(Math.round(displaySpeed(83))+" "+speedUnit());preview.setTextColor(colourBands?bands.displayColour(83,mph):accent());preview.setBackground(roundedPanel(0xff080d12,0xff28343f,12));panelText(body,"Preview",12,0xffaebdca,false);body.addView(preview,new LinearLayout.LayoutParams(-1,dp(58)));size.setProgressTintList(ColorStateList.valueOf(accent()));size.setThumbTintList(ColorStateList.valueOf(accent()));alpha.setProgressTintList(ColorStateList.valueOf(accent()));alpha.setThumbTintList(ColorStateList.valueOf(accent()));
+        Runnable update=()->{sizeText.setText("Size: "+(64+size.getProgress())+" dp");alphaText.setText("Transparency: "+(minimumTransparency[0]+alpha.getProgress())+"%");preview.setTextSize(Math.min(36,(64+size.getProgress())*.19f));preview.setAlpha((100-minimumTransparency[0]-alpha.getProgress())/100f);};
         SeekBar.OnSeekBarChangeListener listener=new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}public void onProgressChanged(SeekBar b,int p,boolean u){update.run();}};
         size.setOnSeekBarChangeListener(listener);alpha.setOnSeekBarChangeListener(listener);
         touchThrough.setOnCheckedChangeListener((button,checked)->{tapThrough.setEnabled(!checked);int old=minimumTransparency[0]+alpha.getProgress();minimumTransparency[0]=checked?safeMinimum:0;alpha.setMax(Math.max(0,80-minimumTransparency[0]));alpha.setProgress(Math.max(0,Math.min(alpha.getMax(),old-minimumTransparency[0])));update.run();});update.run();
-        new AlertDialog.Builder(this).setTitle("Floating speedometer").setView(body).setNegativeButton("Cancel",null).setNeutralButton("Reset position",(d,w)->{prefs.edit().remove("overlayX").remove("overlayY").apply();}).setPositiveButton("Start overlay",(d,w)->{
+        panelButton(panel.actions,"Start overlay",true,()->{panel.close();
             prefs.edit().putInt("overlaySize",64+size.getProgress()).putInt("overlayAlpha",100-minimumTransparency[0]-alpha.getProgress()).putBoolean("overlayLocked",startLocked.isChecked()).putBoolean("overlayTouchThrough",touchThrough.isChecked()).putBoolean("overlayTapThrough",tapThrough.isChecked()).apply();
             if(!android.provider.Settings.canDrawOverlays(this)){
                 new AlertDialog.Builder(this).setTitle("Display over other apps").setMessage("Enable the permission for FW Speedometer, then return and tap FLOAT again.").setNegativeButton("Cancel",null).setPositiveButton("Open settings",(a,b)->startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())))).show();return;
@@ -419,7 +512,10 @@ public class MainActivity extends Activity implements LocationListener {
             save();running=false;handler.removeCallbacks(tick);clearSpeedNotice();lm.removeUpdates(this);invalidateFix("Handing over GPS");handingOff=true;pendingOverlay=new java.lang.ref.WeakReference<>(this);refreshControls();
             try{startForegroundService(new Intent(this,FloatingSpeedService.class));}
             catch(RuntimeException ex){overlayReady(false);}
-        }).show();
+        });
+        LinearLayout footer=new LinearLayout(this);footer.setOrientation(LinearLayout.HORIZONTAL);panel.actions.addView(footer);
+        panelButton(footer,"Reset position",false,()->{prefs.edit().remove("overlayX").remove("overlayY").apply();Toast.makeText(this,"Position reset",Toast.LENGTH_SHORT).show();});
+        panelButton(footer,"Cancel",false,panel::close);panel.show();
     }
     static void overlayReady(boolean success){
         MainActivity a=pendingOverlay.get();pendingOverlay.clear();
