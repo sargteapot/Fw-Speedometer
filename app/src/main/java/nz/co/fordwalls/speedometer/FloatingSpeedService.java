@@ -267,8 +267,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
             Canvas c=new Canvas(buffer);
             float radius=Math.min(dp(20),h*.25f),inset=dp(1)*.5f;
             RectF bounds=new RectF(inset,inset,w-inset,h-inset);
-            paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);
-            paint.setShader(new LinearGradient(0,0,0,h,new int[]{0xff151e26,0xff10171d,0xff0e151a},null,Shader.TileMode.CLAMP));
+            paint.setStyle(Paint.Style.FILL);paint.setShader(null);paint.setColor(Color.BLACK);
             c.drawRoundRect(bounds,radius,radius,paint);paint.setShader(null);
             paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));paint.setColor(0xff28343e);
             c.drawRoundRect(bounds,radius,radius,paint);paint.setStyle(Paint.Style.FILL);
@@ -305,7 +304,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         hideAdjustments();
         Point screen=screenSize();
         adjustPanel=new LinearLayout(this);adjustPanel.setOrientation(LinearLayout.VERTICAL);adjustPanel.setPadding(dp(10),dp(8),dp(10),dp(6));
-        GradientDrawable bg=new GradientDrawable();bg.setColor(0xff141e27);bg.setCornerRadius(dp(14));bg.setStroke(dp(1),0xff394854);adjustPanel.setBackground(bg);
+        GradientDrawable bg=new GradientDrawable();bg.setColor(Color.BLACK);bg.setCornerRadius(dp(14));bg.setStroke(dp(1),0xff394854);adjustPanel.setBackground(bg);
         int minTransparency=minimumTransparency();
         int currentTransparency=Math.max(minTransparency,100-Math.round(requestedOpacity*100));
         TextView sizeLabel=panelLabel("Size · "+prefs.getInt("overlaySize",112)+" dp"),alphaLabel=panelLabel("Transparency · "+currentTransparency+"%");
@@ -315,7 +314,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         adjustPanel.addView(size,new LinearLayout.LayoutParams(-1,dp(36)));
         adjustPanel.addView(alphaLabel,new LinearLayout.LayoutParams(-1,dp(18)));
         adjustPanel.addView(transparency,new LinearLayout.LayoutParams(-1,dp(36)));
-        Button done=new Button(this);done.setText("Done");done.setAllCaps(false);done.setTextSize(12);done.setTextColor(0xffe4edf5);done.setPadding(0,0,0,0);done.setMinHeight(0);done.setMinimumHeight(0);GradientDrawable buttonBg=new GradientDrawable();buttonBg.setColor(0xff24323e);buttonBg.setCornerRadius(dp(10));done.setBackground(buttonBg);adjustPanel.addView(done,new LinearLayout.LayoutParams(-1,dp(32)));done.setOnClickListener(v->hideAdjustments());
+        Button done=new Button(this);done.setText("Done");done.setAllCaps(false);done.setTextSize(12);done.setTextColor(0xffe4edf5);done.setPadding(0,0,0,0);done.setMinHeight(0);done.setMinimumHeight(0);GradientDrawable buttonBg=new GradientDrawable();buttonBg.setColor(Color.BLACK);buttonBg.setStroke(dp(1),0xff394854);buttonBg.setCornerRadius(dp(10));done.setBackground(buttonBg);adjustPanel.addView(done,new LinearLayout.LayoutParams(-1,dp(32)));done.setOnClickListener(v->hideAdjustments());
         size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar b){}
             public void onProgressChanged(SeekBar b,int progress,boolean user){if(!user||closing||touchLocked)return;int value=64+progress;sizeLabel.setText("Size · "+value+" dp");resizeWidget(value);}
