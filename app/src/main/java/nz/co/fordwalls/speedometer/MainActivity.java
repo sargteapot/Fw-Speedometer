@@ -94,7 +94,7 @@ public class MainActivity extends Activity implements LocationListener {
         loadVehicles();
         if(!FloatingSpeedService.isActive())SessionHistory.restart(prefs,SystemClock.elapsedRealtime());
         lm=(LocationManager)getSystemService(LOCATION_SERVICE);
-        LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(0xff05080b);
+        LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Color.BLACK);
         dash=new Dashboard(); root.addView(dash,new LinearLayout.LayoutParams(-1,0,1));
         controls=new LinearLayout(this); controls.setGravity(Gravity.CENTER); controls.setPadding(dp(6),dp(3),dp(6),dp(8));
         modeBtn=button("MODE"); lockBtn=button("LOCK"); settingsBtn=button("SETTINGS");
@@ -174,7 +174,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private LinearLayout panelCard(LinearLayout parent){
         LinearLayout card=panelColumn();card.setPadding(dp(14),dp(10),dp(14),dp(10));
-        card.setBackground(roundedPanel(0xff151e27,0xff28343f,16));
+        card.setBackground(roundedPanel(Color.BLACK,0xff28343f,16));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(5),0,dp(5));parent.addView(card,lp);return card;
     }
     private final class FwPanel {
@@ -183,7 +183,7 @@ public class MainActivity extends Activity implements LocationListener {
         FwPanel(String title,String subtitle,boolean sheet){
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             root.setPadding(dp(18),dp(16),dp(18),dp(12));
-            root.setBackground(roundedPanel(0xff0e151c,0xff28343f,24));
+            root.setBackground(roundedPanel(Color.BLACK,0xff28343f,24));
             if(sheet){View handle=new View(MainActivity.this);handle.setBackground(roundedPanel(0xff4d5e6c,0,3));LinearLayout.LayoutParams h=new LinearLayout.LayoutParams(dp(36),dp(4));h.gravity=Gravity.CENTER_HORIZONTAL;h.bottomMargin=dp(12);root.addView(handle,h);}
             panelText(root,title,21,0xffedf3f8,true);
             if(subtitle!=null){TextView t=panelText(root,subtitle,13,0xffaebdca,false);t.setPadding(0,dp(4),0,dp(8));}
@@ -234,15 +234,14 @@ public class MainActivity extends Activity implements LocationListener {
         menuRow(panel,"⚙","Settings","Display, tracking and widgets",settingsBtn);
         panelButton(panel.actions,"Close",false,panel::close);panel.show();
     }
-    private GradientDrawable controlFace(int top,int bottom,int stroke){
-        GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{top,bottom});
-        d.setCornerRadius(dp(17));d.setStroke(dp(1),stroke);return d;
+    private GradientDrawable controlFace(int fill,int stroke){
+        return roundedPanel(fill,stroke,17);
     }
     private StateListDrawable controlBackground(boolean selected){
         StateListDrawable d=new StateListDrawable();
-        d.addState(new int[]{android.R.attr.state_pressed},controlFace(0xff25313c,0xff202a33,accent()));
-        d.addState(new int[]{-android.R.attr.state_enabled},controlFace(0xff11161b,0xff0b0f13,0xff202831));
-        d.addState(new int[]{},controlFace(0xff161e26,0xff141c23,selected?0xff68604c:0xff222c35));return d;
+        d.addState(new int[]{android.R.attr.state_pressed},controlFace(0xff101010,accent()));
+        d.addState(new int[]{-android.R.attr.state_enabled},controlFace(Color.BLACK,0xff202831));
+        d.addState(new int[]{},controlFace(Color.BLACK,selected?accent():0xff222c35));return d;
     }
     private void applyScreen(){
         if(awake&&(!SpeedWidget.paused(this)||DemoSession.active()))getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -487,7 +486,7 @@ public class MainActivity extends Activity implements LocationListener {
         final int safeMinimum=100-FloatingSpeedService.maximumOpacityPercent(this);
         final int[] minimumTransparency={touchThrough.isChecked()?safeMinimum:0};
         SeekBar alpha=new SeekBar(this);alpha.setMax(Math.max(0,80-minimumTransparency[0]));alpha.setProgress(Math.max(0,Math.min(alpha.getMax(),100-prefs.getInt("overlayAlpha",85)-minimumTransparency[0])));body.addView(alpha);
-        TextView preview=new TextView(this);preview.setGravity(Gravity.CENTER);preview.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);preview.setText(Math.round(displaySpeed(83))+" "+speedUnit());preview.setTextColor(colourBands?bands.displayColour(83,mph):accent());preview.setBackground(roundedPanel(0xff080d12,0xff28343f,12));panelText(body,"Preview",12,0xffaebdca,false);body.addView(preview,new LinearLayout.LayoutParams(-1,dp(58)));size.setProgressTintList(ColorStateList.valueOf(accent()));size.setThumbTintList(ColorStateList.valueOf(accent()));alpha.setProgressTintList(ColorStateList.valueOf(accent()));alpha.setThumbTintList(ColorStateList.valueOf(accent()));
+        TextView preview=new TextView(this);preview.setGravity(Gravity.CENTER);preview.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);preview.setText(Math.round(displaySpeed(83))+" "+speedUnit());preview.setTextColor(colourBands?bands.displayColour(83,mph):accent());preview.setBackground(roundedPanel(Color.BLACK,0xff28343f,12));panelText(body,"Preview",12,0xffaebdca,false);body.addView(preview,new LinearLayout.LayoutParams(-1,dp(58)));size.setProgressTintList(ColorStateList.valueOf(accent()));size.setThumbTintList(ColorStateList.valueOf(accent()));alpha.setProgressTintList(ColorStateList.valueOf(accent()));alpha.setThumbTintList(ColorStateList.valueOf(accent()));
         Runnable update=()->{sizeText.setText("Size: "+(64+size.getProgress())+" dp");alphaText.setText("Transparency: "+(minimumTransparency[0]+alpha.getProgress())+"%");preview.setTextSize(Math.min(36,(64+size.getProgress())*.19f));preview.setAlpha((100-minimumTransparency[0]-alpha.getProgress())/100f);};
         SeekBar.OnSeekBarChangeListener listener=new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}public void onProgressChanged(SeekBar b,int p,boolean u){update.run();}};
         size.setOnSeekBarChangeListener(listener);alpha.setOnSeekBarChangeListener(listener);
@@ -596,35 +595,55 @@ public class MainActivity extends Activity implements LocationListener {
     private String distanceText(double m,boolean useMiles){return String.format(Locale.US,"%.1f %s",m/(useMiles?1609.344:1000),useMiles?"mi":"km");}
     private void chooseVehicle(){
         if(locked)return;save();
-        String[] labels=new String[vehicles.length()+1];
+        FwPanel panel=new FwPanel("Choose vehicle","Select a profile while parked.",true);
+        JSONObject currentProfile=null;
         for(int i=0;i<vehicles.length();i++){
-            JSONObject o=vehicles.optJSONObject(i);String id=o.optString("id");double total=0;
-            total=ALL_TIME.equals(id)?combinedTotal():LifetimeStats.total(prefs,id);
-            labels[i]=(id.equals(vehicleId)?"✓ ":"")+o.optString("name")+" · "+distanceText(total,o.optBoolean("miles"));
+            JSONObject o=vehicles.optJSONObject(i);if(o==null)continue;
+            String id=o.optString("id");boolean selected=id.equals(vehicleId),all=ALL_TIME.equals(id);
+            if(selected)currentProfile=o;
+            double total=all?combinedTotal():LifetimeStats.total(prefs,id);
+            LinearLayout card=panelCard(panel.body);
+            card.setBackground(roundedPanel(Color.BLACK,selected?accent():0xff28343f,16));
+            LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);card.addView(row,new LinearLayout.LayoutParams(-1,-2));
+            LinearLayout words=panelColumn();row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+            String heading=o.optString("name");
+            String detail=(all?"Combined total: ":"Total: ")+distanceText(total,o.optBoolean("miles"));
+            panelText(words,heading,17,selected?accent():0xffedf3f8,true);
+            panelText(words,detail,13,0xffaebdca,false);
+            if(selected){TextView check=new TextView(this);check.setText("✓");check.setTextSize(22);check.setTextColor(accent());row.addView(check);}
+            card.setContentDescription(heading+". "+detail+(selected?". Selected":""));card.setFocusable(true);
+            card.setOnClickListener(v->{panel.close();if(!locked){save();activateVehicle(o);refreshControls();}});
         }
-        labels[labels.length-1]="+ Add vehicle";
-        new AlertDialog.Builder(this).setTitle("Choose vehicle (while parked)").setItems(labels,(d,i)->{
-            if(i==vehicles.length())editVehicle(null);
-            else{save();activateVehicle(vehicles.optJSONObject(i));refreshControls();}
-        }).setNeutralButton("Edit current",(d,w)->{for(int i=0;i<vehicles.length();i++){JSONObject o=vehicles.optJSONObject(i);if(vehicleId.equals(o.optString("id"))){editVehicle(o);break;}}}).setNegativeButton("Cancel",null).show();
+        final JSONObject editing=currentProfile;
+        LinearLayout buttons=new LinearLayout(this);buttons.setOrientation(LinearLayout.HORIZONTAL);panel.actions.addView(buttons,new LinearLayout.LayoutParams(-1,-2));
+        panelButton(buttons,"+ Add vehicle",true,()->{panel.close();if(!locked)editVehicle(null);});
+        if(editing!=null)panelButton(buttons,"Edit current",false,()->{panel.close();if(!locked)editVehicle(editing);});
+        panelButton(panel.actions,"Close",false,panel::close);panel.show();
     }
     private void editVehicle(JSONObject existing){
-        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(18),dp(10),dp(18),dp(10));
-        EditText name=new EditText(this);name.setSingleLine(true);name.setHint("Vehicle name");if(existing!=null)name.setText(existing.optString("name"));body.addView(name);
-        boolean allTime=existing!=null&&ALL_TIME.equals(existing.optString("id"));if(allTime){name.setEnabled(false);addLabel(body,"Combines all vehicle profiles and any driving recorded directly under All Time.");}
+        FwPanel panel=new FwPanel(existing==null?"Add vehicle":"Edit vehicle",null,false);
+        LinearLayout body=panelCard(panel.body);
+        panelText(body,"Vehicle name",13,0xffaebdca,false);
+        EditText name=new EditText(this);name.setSingleLine(true);name.setTextColor(0xffedf3f8);name.setHintTextColor(0xffaebdca);name.setHint("Vehicle name");if(existing!=null)name.setText(existing.optString("name"));body.addView(name,new LinearLayout.LayoutParams(-1,-2));
+        boolean allTime=existing!=null&&ALL_TIME.equals(existing.optString("id"));
+        if(allTime){name.setEnabled(false);panelText(body,"Combines all vehicle profiles and any driving recorded directly under All Time.",13,0xffaebdca,false);}
         CheckBox imperial=check(body,"Show trip and total distance in miles",existing!=null&&existing.optBoolean("miles"));
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(existing==null?"Add vehicle":"Edit vehicle").setView(body).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
-        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+        imperial.setTextColor(0xffedf3f8);imperial.setButtonTintList(ColorStateList.valueOf(accent()));imperial.setMinHeight(dp(48));
+        LinearLayout buttons=new LinearLayout(this);buttons.setOrientation(LinearLayout.HORIZONTAL);panel.actions.addView(buttons,new LinearLayout.LayoutParams(-1,-2));
+        panelButton(buttons,"Cancel",false,panel::close);
+        panelButton(buttons,"Save",true,()->{
             String label=name.getText().toString().trim();if(label.isEmpty()||label.length()>40){name.setError("Enter 1–40 characters");return;}
-            save();
+            if(locked){panel.close();return;}save();
             JSONObject o=existing;
             if(o==null){o=newVehicle(UUID.randomUUID().toString(),label,imperial.isChecked());vehicles.put(o);}
             else try{o.put("name",label);o.put("miles",imperial.isChecked());}catch(JSONException e){throw new IllegalStateException(e);}
-            prefs.edit().putString("vehicles",vehicles.toString()).apply();activateVehicle(o);refreshControls();dialog.dismiss();
-        }));dialog.show();
+            prefs.edit().putString("vehicles",vehicles.toString()).apply();activateVehicle(o);refreshControls();panel.close();
+        });
+        panel.root.setFocusableInTouchMode(true);panel.root.requestFocus();panel.show();
+        Window window=panel.dialog.getWindow();if(window!=null)window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
     }
     private LinearLayout settingSection(LinearLayout parent,String title,String detail){
-        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(15),dp(13),dp(15),dp(13));card.setBackground(controlFace(0xff17212b,0xff121a21,0xff28343f));
+        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(15),dp(13),dp(15),dp(13));card.setBackground(controlFace(Color.BLACK,0xff28343f));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(8),0,dp(4));parent.addView(card,lp);
         TextView heading=new TextView(this);heading.setText(title);heading.setTextColor(accent());heading.setTypeface(Typeface.DEFAULT,Typeface.BOLD);heading.setTextSize(16);card.addView(heading);
         if(detail!=null){TextView sub=new TextView(this);sub.setText(detail);sub.setTextColor(0xffaebac6);sub.setTextSize(12);sub.setPadding(0,dp(3),0,dp(6));card.addView(sub);}
@@ -690,7 +709,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void settings(){
         if(locked)return;
-        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(4),dp(12),dp(12));body.setBackgroundColor(0xff0e151c);
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(4),dp(12),dp(12));body.setBackgroundColor(Color.BLACK);
         LinearLayout display=settingSection(body,"Display","Speed units apply to the dashboard, home widgets and floating display.");
         addLabel(display,"Speed units");Spinner units=new Spinner(this);units.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Kilometres per hour (km/h)","Miles per hour (mph)"}));units.setSelection(mph?1:0);display.addView(units);
         addLabel(display,"Display theme");Spinner colours=new Spinner(this);colours.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Amber / red","Falcon Blue","White"}));colours.setSelection(theme);display.addView(colours);
@@ -862,7 +881,7 @@ public class MainActivity extends Activity implements LocationListener {
             segmentDisplay.draw(c,value,cx,cy,width,DisplayGeometry.speedHeight(width,height),col,3);
         }
         void panel(Canvas c,RectF r,float radius,int border){
-            p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(r.left,r.top,r.left,r.bottom,new int[]{0xff141c23,0xff10171d,0xff0e151a},null,Shader.TileMode.CLAMP));
+            p.setStyle(Paint.Style.FILL);p.setShader(null);p.setColor(Color.BLACK);
             c.drawRoundRect(r,radius,radius,p);p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));p.setColor(border);c.drawRoundRect(r,radius,radius,p);p.setStyle(Paint.Style.FILL);
         }
         void tile(Canvas c,String label,String value,float x,float y,float w,float h,float fs){
@@ -882,9 +901,9 @@ public class MainActivity extends Activity implements LocationListener {
             double speed=displaySpeed(displayedKmh());
             RectF outer=new RectF(cx-r,cy-r,cx+r,cy+r);
             p.setStyle(Paint.Style.FILL);
-            p.setShader(new RadialGradient(cx,cy,r,new int[]{0xff10171d,0xff0c1217,0xff090e12},null,Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r,p);p.setShader(null);
+            p.setShader(null);p.setColor(Color.BLACK);c.drawCircle(cx,cy,r,p);
             p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(r*.026f);
-            p.setShader(new LinearGradient(cx,cy-r,cx,cy+r,new int[]{0xff58636e,0xff45515c,0xff333e48,0xff46515b},new float[]{0,.26f,.75f,1},Shader.TileMode.CLAMP));
+            p.setColor(0xff46515b);
             c.drawArc(outer,start,sweep,false,p);p.setShader(null);
             RectF track=new RectF(cx-r*.91f,cy-r*.91f,cx+r*.91f,cy+r*.91f);
             p.setStrokeWidth(r*.025f);p.setColor(0xff34404b);c.drawArc(track,start,sweep,false,p);
@@ -923,10 +942,9 @@ public class MainActivity extends Activity implements LocationListener {
         String secs(double v){return Double.isFinite(v)?String.format(Locale.US,"%.1f s",v):"—";}
         String num(double d){return Double.isFinite(d)?String.format(Locale.US,"%.0f",d):"—";}
         @Override protected void onDraw(Canvas c){
-            super.onDraw(c);c.drawColor(0xff05080b);
+            super.onDraw(c);c.drawColor(Color.BLACK);
             float w=getWidth(),h=getHeight();if(w<1||h<1)return;
             boolean wide=w>h*1.15f;float fs=Math.min(w,h)*.055f;
-            p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(0,0,w*.25f,h,new int[]{0xff0d141b,0xff080d12,0xff090f14},null,Shader.TileMode.CLAMP));c.drawRect(0,0,w,h,p);p.setShader(null);
             int active=speedColour();
             double shown=displayedKmh();String digits=Double.isFinite(shown)?Long.toString(Math.round(displaySpeed(shown))):"--";
             if(performance){drawPerformance(c,w,h,fs,active,digits);return;}
