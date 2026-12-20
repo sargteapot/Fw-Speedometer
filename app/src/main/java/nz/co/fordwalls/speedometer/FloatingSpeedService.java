@@ -27,6 +27,8 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private WindowManager.LayoutParams params;
     private OverlayView widget;
     private boolean positionLoaded;
+    // Keep the overlay window alive while the activity is the sole GPS/statistics owner.
+    private boolean dashboardOwnsGps;
     private LinearLayout adjustPanel;
     private WindowManager.LayoutParams adjustParams;
     private LocationManager lm;
@@ -56,10 +58,53 @@ public final class FloatingSpeedService extends Service implements LocationListe
         if((!homeOnly&&!Settings.canDrawOverlays(FloatingSpeedService.this))||(homeOnly&&!SpeedNotice.enabled(FloatingSpeedService.this)&&(!SpeedWidget.enabled||!SpeedWidget.present(FloatingSpeedService.this)))||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){shutdown();return;}
         NotificationManager nm=getSystemService(NotificationManager.class);
         if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL)==null||nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE){shutdown();return;}
-        if(fix>0&&SystemClock.elapsedRealtime()-fix>5000)invalidateFix();
+        if(!dashboardOwnsGps&&fix>0&&SystemClock.elapsedRealtime()-fix>5000)invalidateFix();
         publishSpeedNotice();SpeedNotice.inspectBackground(FloatingSpeedService.this);handler.postDelayed(this,500);
     }};
     static boolean isActive(){return active!=null;}
+    static boolean hasOverlay(){return active!=null&&!active.closing&&!active.demoOnly&&active.widget!=null;}
+    static boolean takeTrackingForDashboard(){
+        if(!hasOverlay())return false;
+        FloatingSpeedService a=active;
+        if(!a.dashboardOwnsGps){
+            if(a.lm!=null)a.lm.removeUpdates(a);
+            a.persist();
+            a.dashboardOwnsGps=true;
+            a.lastStamp=0;
+            if(a.tone!=null){a.tone.release();a.tone=null;}
+        }
+        return true;
+    }
+    static boolean returnTrackingToOverlay(){
+        if(!hasOverlay()||!active.dashboardOwnsGps)return false;
+        FloatingSpeedService a=active;
+        try{
+            a.loadTrackingPreferences();
+            a.lastStamp=0;a.lastSave=0;a.lastBeep=0;
+            a.trackingSinceMs=SystemClock.elapsedRealtime();
+            if(a.lm==null||!a.lm.isProviderEnabled(LocationManager.GPS_PROVIDER))throw new IllegalStateException("GPS disabled");
+            a.lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,500,0,a,Looper.getMainLooper());
+            a.dashboardOwnsGps=false;
+            return true;
+        }catch(RuntimeException e){a.shutdown(true);return false;}
+    }
+    static void showDashboardReading(double kmh,boolean mph,int color){
+        if(!hasOverlay()||!active.dashboardOwnsGps)return;
+        FloatingSpeedService a=active;
+        a.mph=mph;a.last=kmh/3.6;a.fix=Double.isFinite(kmh)?SystemClock.elapsedRealtime():0;
+        a.widget.setReading(SpeedNotice.reading(kmh,mph),SpeedBands.unit(mph),color);
+        a.publishSpeedNotice();
+    }
+    static void hideOverlayForDashboard(){
+        if(hasOverlay()&&active.dashboardOwnsGps)active.shutdown(true);
+    }
+    private void loadTrackingPreferences(){
+        prefs=getSharedPreferences("settings",MODE_PRIVATE);mph=prefs.getBoolean("speedMph",false);
+        vehicleId=prefs.getString("activeVehicle","default");
+        metres=read("trip");total=read("total");averageMetres=prefs.contains(key("avgDistance"))?read("avgDistance"):metres;seconds=read("seconds");max=read("max");lifetime=LifetimeStats.read(prefs,vehicleId);daily=new DailyStats(prefs,vehicleId);savedAverageMoving=new DrivingStats(0,0,0,read("avgMovingDistance"),read("avgMovingSeconds"));
+        int theme=prefs.getInt(key("theme"),0);baseColour=theme==1?0xff48baff:theme==2?0xffeff3f7:0xffffa51c;
+        colours=prefs.getBoolean(key("colourBands"),true);bands=SpeedBands.decode(prefs.getString(key("bands"),""));limit=prefs.getInt(key("limit"),90);alerts=prefs.getBoolean(key("alerts"),false);
+    }
     static void stopForActivity(){if(active!=null)active.shutdown(true);}
     static void stopWidgetSession(Context c){if(active!=null)active.shutdown();}
     @Override public IBinder onBind(Intent i){return null;}
@@ -77,11 +122,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         homeOnly=statusOnly||(i!=null&&HOME_WIDGET.equals(i.getAction()));
         try{
             if((!homeOnly&&!Settings.canDrawOverlays(this))||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED||!getSystemService(NotificationManager.class).areNotificationsEnabled())throw new SecurityException();
-            prefs=getSharedPreferences("settings",MODE_PRIVATE);mph=prefs.getBoolean("speedMph",false);
-            vehicleId=prefs.getString("activeVehicle","default");
-            metres=read("trip");total=read("total");averageMetres=prefs.contains(key("avgDistance"))?read("avgDistance"):metres;seconds=read("seconds");max=read("max");lifetime=LifetimeStats.read(prefs,vehicleId);daily=new DailyStats(prefs,vehicleId);savedAverageMoving=new DrivingStats(0,0,0,read("avgMovingDistance"),read("avgMovingSeconds"));
-            int theme=prefs.getInt(key("theme"),0);baseColour=theme==1?0xff48baff:theme==2?0xffeff3f7:0xffffa51c;
-            colours=prefs.getBoolean(key("colourBands"),true);bands=SpeedBands.decode(prefs.getString(key("bands"),""));limit=prefs.getInt(key("limit"),90);alerts=prefs.getBoolean(key("alerts"),false);
+            loadTrackingPreferences();
             NotificationManager nm=getSystemService(NotificationManager.class);
             nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Speedometer tracking",NotificationManager.IMPORTANCE_LOW));
             if(nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE)throw new SecurityException("Notification disabled");
@@ -163,7 +204,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     }
     private void publishSpeedNotice(){
         if(!started||closing||!SpeedNotice.enabled(this))return;
-        String key=SpeedNotice.reading(last*3.6,mph);long now=SystemClock.elapsedRealtime();
+        String key=SpeedNotice.reading(last*3.6,mph)+SpeedBands.unit(mph);long now=SystemClock.elapsedRealtime();
         if(key.equals(noticeKey)||(Double.isFinite(last)&&now-noticeAt<1000))return;
         noticeKey=key;noticeAt=now;
         try{getSystemService(NotificationManager.class).notify(71,notification());}catch(RuntimeException ignored){}
@@ -351,10 +392,10 @@ public final class FloatingSpeedService extends Service implements LocationListe
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);hideAdjustments();if(widget!=null&&!closing){place();applyTouchFlags();try{wm.updateViewLayout(widget,params);}catch(RuntimeException ignored){}}}
     private void invalidateFix(){lastStamp=fix=0;last=Double.NaN;SpeedWidget.clearFix(this);if(widget!=null)widget.setReading("--",SpeedBands.unit(mph),0xffa7b5c7);publishSpeedNotice();}
     @Override public void onProviderEnabled(String provider){}
-    @Override public void onProviderDisabled(String provider){invalidateFix();}
+    @Override public void onProviderDisabled(String provider){if(!dashboardOwnsGps)invalidateFix();}
     @Override public void onStatusChanged(String provider,int status,Bundle extras){}
     @Override public void onLocationChanged(Location l){
-        if(demoOnly||!started||closing||SpeedWidget.paused(this))return;
+        if(demoOnly||dashboardOwnsGps||!started||closing||SpeedWidget.paused(this))return;
         long now=SystemClock.elapsedRealtime(),stamp=l.getElapsedRealtimeNanos()/1000000;
         if(stamp<trackingSinceMs)return;
         if(now-stamp>5000||stamp>now+1000||!l.hasSpeed()||!l.hasAccuracy()||l.getAccuracy()>40||(l.hasSpeedAccuracy()&&l.getSpeedAccuracyMetersPerSecond()>2.5f)||!Float.isFinite(l.getSpeed())||l.getSpeed()<0){invalidateFix();return;}
@@ -371,7 +412,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         if(now-lastSave>10000){lastSave=now;persist();}
     }
     private void persist(){
-        if(demoOnly||!started||prefs==null)return;
+        if(demoOnly||dashboardOwnsGps||!started||prefs==null)return;
         SharedPreferences.Editor e=prefs.edit();
         if(daily!=null)daily.write(e,System.currentTimeMillis());
         SessionHistory.checkpoint(e);
@@ -379,14 +420,14 @@ public final class FloatingSpeedService extends Service implements LocationListe
     }
     private void shutdown(){shutdown(false);}
     private void shutdown(boolean keepWidget){
-        if(closing)return;closing=true;handler.removeCallbacksAndMessages(null);
+        if(closing)return;keepWidget|=dashboardOwnsGps&&MainActivity.isTracking();closing=true;handler.removeCallbacksAndMessages(null);
         if(demoOnly){DemoSession.end();SpeedWidget.setEnabled(this,false);MainActivity.refreshDemo(this);}
         if(lm!=null)lm.removeUpdates(this);persist();if(started&&!demoOnly&&!keepWidget&&prefs!=null)SessionHistory.finish(prefs);rememberPosition();hideAdjustments();
         if(widget!=null&&wm!=null){try{wm.removeView(widget);}catch(RuntimeException ignored){}}
         widget=null;positionLoaded=false;if(tone!=null){tone.release();tone=null;}
         if(active==this)active=null;
-        if(!keepWidget&&SpeedWidget.enabled)SpeedWidget.setEnabled(this,false);else if(keepWidget)SpeedWidget.clearFix(this);
-        stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();TrackingTile.refresh(this);
+        if(!keepWidget&&SpeedWidget.enabled)SpeedWidget.setEnabled(this,false);else if(keepWidget&&!dashboardOwnsGps)SpeedWidget.clearFix(this);
+        stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();TrackingTile.refresh(this);if(dashboardOwnsGps)MainActivity.overlayEnded();
     }
     @Override public void onDestroy(){shutdown();super.onDestroy();}
 }
