@@ -138,3 +138,6 @@ All dashboard modes now use solid AMOLED black rather than blue-grey background,
 
 ## v0.42-alpha — persistent floating speedometer
 The floating window remains visible over the dashboard as well as other apps. On return to the dashboard, the service saves and releases GPS/statistics ownership but retains the actual overlay window, its position, size, transparency and lock state. The dashboard supplies the live reading and is the sole statistics writer; on leaving, the saved profile/settings are reloaded by the service before it resumes GPS. Only one owner records intervals, with the existing handoff sample-boundary behaviour. FLOAT ON allows hiding the window without pausing dashboard tracking. Explicit tracking stop, lost permissions and Android system overlay restrictions still apply. The service is not restarted after a force-stop or device reboot. Device QA pending: switch repeatedly between dashboard and other apps, change profile/units, check session totals, lock and reposition, hide just the overlay, then stop/resume tracking. Simulated tests still pause real tracking.
+
+## v0.43-alpha — overlay handover permission guard
+Explicitly rechecks precise location permission before resuming the service GPS listener; keeps the v0.42 persistent overlay behaviour. This also addresses the Android lint failure in the initial build.
