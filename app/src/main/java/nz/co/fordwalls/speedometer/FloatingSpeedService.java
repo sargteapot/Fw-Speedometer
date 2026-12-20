@@ -83,6 +83,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
             a.lastStamp=0;a.lastSave=0;a.lastBeep=0;
             a.trackingSinceMs=SystemClock.elapsedRealtime();
             if(a.lm==null||!a.lm.isProviderEnabled(LocationManager.GPS_PROVIDER))throw new IllegalStateException("GPS disabled");
+            if(a.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)throw new SecurityException("Precise GPS permission revoked");
             a.lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,500,0,a,Looper.getMainLooper());
             a.dashboardOwnsGps=false;
             return true;
