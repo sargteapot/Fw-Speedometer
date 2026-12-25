@@ -46,6 +46,28 @@ final class RoadLimitGeometry {
         }
         return inside?found:0;
     }
+    // A GPS fix can fall just outside a narrow road polygon. Require one
+    // unambiguous nearby limit and matching points along the direction of travel.
+    private static int candidate(List<Zone> zones,double lon,double lat,double radius,long now){
+        int found=0;
+        for(Zone z:zones){
+            if(!z.active(now)||z.relation(lon,lat,radius)==0)continue;
+            if(z.limit<=0||(found!=0&&found!=z.limit))return 0;
+            found=z.limit;
+        }
+        return found;
+    }
+    static int matchDriving(List<Zone> zones,double lon,double lat,double radius,double bearing,long now){
+        int exact=match(zones,lon,lat,radius,now);
+        if(exact>0)return exact;
+        if(!Double.isFinite(bearing)||radius>22)return 0;
+        int nearby=candidate(zones,lon,lat,radius,now);if(nearby==0)return 0;
+        // A side road at an intersection must not become the current road.
+        double sx=111320*Math.cos(Math.toRadians(lat)),rad=Math.toRadians(bearing);
+        double dx=16*Math.sin(rad)/sx,dy=16*Math.cos(rad)/111320;
+        if(candidate(zones,lon-dx,lat-dy,radius,now)!=nearby||candidate(zones,lon+dx,lat+dy,radius,now)!=nearby)return 0;
+        return nearby;
+    }
     static int[] ahead(List<Zone> zones,double lon,double lat,double bearing,int current,int range,long now){
         if(current<=0||range<=0||!Double.isFinite(bearing))return new int[]{0,0};
         double rad=Math.toRadians(bearing),sx=111320*Math.cos(Math.toRadians(lat));
