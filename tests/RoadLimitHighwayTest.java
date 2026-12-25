@@ -20,6 +20,15 @@ public final class RoadLimitHighwayTest {
     List<RoadLimitGeometry.Zone> boundary=Arrays.asList(z(100,l-.01,l+.004,t-.001,t+.001,1,0),z(50,l+.004,l+.02,t-.001,t+.001,1,0));
     eq(RoadLimitGeometry.matchDriving(boundary,l+.004,t,12,90,now),0);
     eq(RoadLimitGeometry.ahead(boundary,l+.001,t,90,100,500,now)[0],50);
+    // Both travel directions: approaching 50 then entering 100 again.
+    int[] increase=RoadLimitGeometry.ahead(boundary,l+.007,t,270,50,500,now);
+    eq(increase[0],100);
+    if(increase[1]<220||increase[1]>280)throw new AssertionError("Unexpected preview distance "+increase[1]);
+    eq(RoadLimitGeometry.ahead(boundary,l+.007,t,270,50,200,now)[0],0);
+    eq(RoadLimitGeometry.ahead(boundary,l+.007,t,270,0,500,now)[0],0);
+    eq(RoadLimitGeometry.ahead(boundary,l+.007,t,90,50,500,now)[0],0);
+    List<RoadLimitGeometry.Zone> blocked=Arrays.asList(z(50,l-.01,l+.003,t-.001,t+.001,1,0),z(0,l+.003,l+.004,t-.001,t+.001,1,0),z(100,l+.004,l+.02,t-.001,t+.001,1,0));
+    eq(RoadLimitGeometry.ahead(blocked,l+.001,t,90,50,500,now)[0],0);
     System.out.println("Highway matching tests passed");
   }
 }
