@@ -29,6 +29,8 @@ final class RoadLimits {
     private static Location latest;
     private static Result result=Result.UNKNOWN;
     private static boolean approximate;
+    // Display-only history, never used for speed colours, alerts or predictions.
+    private static int lastKnown;
     private static String status="WAITING FOR GPS";
     private static final double PAD=.012;
     private static final class Tile {
@@ -50,6 +52,8 @@ final class RoadLimits {
     static int cap(SharedPreferences p,String vehicle){return p.getInt("vehicle."+vehicle+".roadCap",0);}
     static int warningRange(SharedPreferences p){int d=p.getInt("roadAdvance",500);return d==200||d==500?d:0;}
     static void clear(){generation++;latest=null;result=Result.UNKNOWN;approximate=false;status="WAITING FOR GPS";}
+    static void reset(){clear();lastKnown=0;}
+    static int displayLimit(SharedPreferences p,Result r){return !enabled(p)||DemoSession.active()?0:r.current>0?r.current:lastKnown;}
     static Result current(SharedPreferences p){
         long now=SystemClock.elapsedRealtime();
         if(!enabled(p)||DemoSession.active()||latest==null||now-latest.getElapsedRealtimeNanos()/1000000>5000||now-result.stamp>2500)return Result.UNKNOWN;
@@ -64,7 +68,7 @@ final class RoadLimits {
     static String status(SharedPreferences p){return current(p).current>0?(approximate?"NEAR ROAD · ESTIMATE":"CHECK ROAD SIGNS"):result.current>0?"REFRESHING MAP":status;}
     static int effective(SharedPreferences p,String vehicle){return approximate(p)?0:RoadLimitGeometry.effective(current(p).current,cap(p,vehicle));}
     static void sample(Context c,SharedPreferences p,Location fix){
-        if(!enabled(p)||DemoSession.active()){if(latest!=null)clear();return;}
+        if(!enabled(p)||DemoSession.active()){if(latest!=null||lastKnown>0)reset();return;}
         double lat=fix.getLatitude(),lon=fix.getLongitude();
         if(!fix.hasAccuracy()||fix.getAccuracy()>30||lat< -48||lat> -33||lon<165||lon>180){clear();return;}
         latest=new Location(fix);
@@ -95,7 +99,7 @@ final class RoadLimits {
                 int[] ahead=RoadLimitGeometry.ahead(region.zones,lon,lat,bearing,limit,range,time);
                 next=new Result(limit,ahead[0],ahead[1],lon,lat,stamp);
             }catch(RuntimeException ignored){}
-            final Result done=next;final boolean estimated=near;MAIN.post(()->{matching=false;if(epoch==generation){result=done;approximate=estimated;status=done.current>0?"CHECK ROAD SIGNS":"NO CLEAR ROAD MATCH";}});
+            final Result done=next;final boolean estimated=near;MAIN.post(()->{matching=false;if(epoch==generation){result=done;approximate=estimated;if(!estimated&&current(p).current>0)lastKnown=done.current;status=done.current>0?"CHECK ROAD SIGNS":"NO CLEAR ROAD MATCH";}});
         });
     }
     private static Tile load(Context c,String key,int x,int y)throws Exception{
