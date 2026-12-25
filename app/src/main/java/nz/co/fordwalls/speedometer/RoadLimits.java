@@ -19,14 +19,28 @@ final class RoadLimits {
     private static final long TTL=24*60*60*1000L;
     private static final int MAX_BYTES=5*1024*1024,MAX_TILES=16;
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
-    private static final ExecutorService WORK=Executors.newSingleThreadExecutor();
-    private static String loadedKey="",failedKey="";
-    private static List<RoadLimitGeometry.Zone> loaded=Collections.emptyList();
-    private static long loadedAt,failedAt;
-    private static boolean busy;
+    private static final ExecutorService LOAD=Executors.newSingleThreadExecutor(),MATCH=Executors.newSingleThreadExecutor();
+    // Main-thread state; tile geometries are immutable once parsed.
+    private static final LinkedHashMap<String,Tile> tiles=new LinkedHashMap<>(4,.75f,true);
+    private static String failedKey="";
+    private static long failedAt;
+    private static boolean loading,matching;
     private static long generation;
     private static Location latest;
     private static Result result=Result.UNKNOWN;
+    private static boolean approximate;
+    private static String status="WAITING FOR GPS";
+    private static final double PAD=.012;
+    private static final class Tile {
+        final int x,y;final long at;final List<RoadLimitGeometry.Zone> zones;
+        Tile(int x,int y,long at,List<RoadLimitGeometry.Zone> zones){this.x=x;this.y=y;this.at=at;this.zones=zones;}
+        boolean fresh(long now){return now>=at&&now-at<=TTL;}
+        // Only use a tile when it covers the GPS uncertainty and full preview.
+        boolean covers(double lon,double lat,int preview){
+            double dy=(preview+65)/111320d,dx=dy/Math.cos(Math.toRadians(lat));
+            return lon-dx>=x/100d-PAD&&lon+dx<=(x+1)/100d+PAD&&lat-dy>=y/100d-PAD&&lat+dy<=(y+1)/100d+PAD;
+        }
+    }
     static final class Result {
         static final Result UNKNOWN=new Result(0,0,0,0,0,0);
         final int current,ahead,distance;final double lon,lat;final long stamp;
@@ -35,61 +49,76 @@ final class RoadLimits {
     static boolean enabled(SharedPreferences p){return p.getBoolean("roadLimitsEnabled",false);}
     static int cap(SharedPreferences p,String vehicle){return p.getInt("vehicle."+vehicle+".roadCap",0);}
     static int warningRange(SharedPreferences p){int d=p.getInt("roadAdvance",500);return d==200||d==500?d:0;}
-    static void clear(){generation++;latest=null;result=Result.UNKNOWN;}
+    static void clear(){generation++;latest=null;result=Result.UNKNOWN;approximate=false;status="WAITING FOR GPS";}
     static Result current(SharedPreferences p){
-        if(!enabled(p)||DemoSession.active()||latest==null||SystemClock.elapsedRealtime()-latest.getElapsedRealtimeNanos()/1000000>5000||SystemClock.elapsedRealtime()-result.stamp>5000)return Result.UNKNOWN;
+        long now=SystemClock.elapsedRealtime();
+        if(!enabled(p)||DemoSession.active()||latest==null||now-latest.getElapsedRealtimeNanos()/1000000>5000||now-result.stamp>2500)return Result.UNKNOWN;
         double dx=(latest.getLongitude()-result.lon)*111320*Math.cos(Math.toRadians(latest.getLatitude())),dy=(latest.getLatitude()-result.lat)*111320;
-        return Math.hypot(dx,dy)<=22?result:Result.UNKNOWN;
+        double moved=Math.hypot(dx,dy);
+        // At highway speeds one fresh GPS interval can exceed the old 22 m gate.
+        // Do not keep an old reading as an upcoming mapped boundary is reached.
+        if(moved>40||(result.ahead>0&&moved+15>=result.distance))return Result.UNKNOWN;
+        return result;
     }
-    static int effective(SharedPreferences p,String vehicle){return RoadLimitGeometry.effective(current(p).current,cap(p,vehicle));}
+    static boolean approximate(SharedPreferences p){return current(p).current>0&&approximate;}
+    static String status(SharedPreferences p){return current(p).current>0?(approximate?"NEAR ROAD · ESTIMATE":"CHECK ROAD SIGNS"):result.current>0?"REFRESHING MAP":status;}
+    static int effective(SharedPreferences p,String vehicle){return approximate(p)?0:RoadLimitGeometry.effective(current(p).current,cap(p,vehicle));}
     static void sample(Context c,SharedPreferences p,Location fix){
         if(!enabled(p)||DemoSession.active()){if(latest!=null)clear();return;}
-        // NZ mainland coverage only; don't query abroad or with poor positioning.
         double lat=fix.getLatitude(),lon=fix.getLongitude();
-        if(!fix.hasAccuracy()||fix.getAccuracy()>20||lat< -48||lat> -33||lon<165||lon>180){clear();return;}
+        if(!fix.hasAccuracy()||fix.getAccuracy()>30||lat< -48||lat> -33||lon<165||lon>180){clear();return;}
         latest=new Location(fix);
-        if(busy)return;
         final int x=(int)Math.floor(lon*100),y=(int)Math.floor(lat*100),range=warningRange(p);
-        final String key=x+"_"+y;
+        final String key=x+"_"+y;long now=System.currentTimeMillis();
+        Tile preferred=tiles.get(key),chosen=null;
+        if(preferred!=null&&preferred.fresh(now)&&preferred.covers(lon,lat,range))chosen=preferred;
+        if(chosen==null)for(Tile tile:tiles.values())if(tile.fresh(now)&&tile.covers(lon,lat,range)){chosen=tile;break;}
+        if((preferred==null||!preferred.fresh(now))&&!loading&&(!key.equals(failedKey)||now-failedAt>15000)){
+            loading=true; final Context app=c.getApplicationContext();
+            LOAD.execute(()->{
+                Tile tile=null;try{tile=load(app,key,x,y);}catch(Exception ignored){}
+                final Tile received=tile;MAIN.post(()->{loading=false;if(received!=null){tiles.put(key,received);while(tiles.size()>4)tiles.remove(tiles.keySet().iterator().next());failedKey="";}else{failedKey=key;failedAt=System.currentTimeMillis();}});
+            });
+        }
+        if(chosen==null){status=loading?"LOADING MAP":"MAP UNAVAILABLE";return;}if(matching)return;
+        final Tile region=chosen;
         final double bearing=fix.hasBearing()&&fix.hasSpeed()&&fix.getSpeed()>=3&&(!fix.hasBearingAccuracy()||fix.getBearingAccuracyDegrees()<=20)?fix.getBearing():Double.NaN;
-        final double radius=Math.max(4,fix.getAccuracy());final long epoch=generation,stamp=fix.getElapsedRealtimeNanos()/1000000;
-        final Context app=c.getApplicationContext();busy=true;
-        WORK.execute(()->{
-            Result next=Result.UNKNOWN;
+        final double radius=Math.max(4,fix.getAccuracy()+2);final long epoch=generation,stamp=fix.getElapsedRealtimeNanos()/1000000;
+        matching=true;
+        MATCH.execute(()->{
+            Result next=Result.UNKNOWN;boolean near=false;
             try{
-                long now=System.currentTimeMillis();
-                if(!key.equals(loadedKey)||now-loadedAt>TTL||now<loadedAt){
-                    if(!key.equals(failedKey)||now-failedAt>30000){
-                        try{load(app,key,x,y);failedKey="";}catch(Exception e){loadedKey="";loaded=Collections.emptyList();failedKey=key;failedAt=now;}
-                    }
-                }
-                if(key.equals(loadedKey)&&now>=loadedAt&&now-loadedAt<=TTL){
-                    int limit=RoadLimitGeometry.match(loaded,lon,lat,radius,now);
-                    int[] ahead=RoadLimitGeometry.ahead(loaded,lon,lat,bearing,limit,range,now);
-                    next=new Result(limit,ahead[0],ahead[1],lon,lat,stamp);
-                }
+                long time=System.currentTimeMillis();
+                int exact=RoadLimitGeometry.match(region.zones,lon,lat,radius,time);
+                int limit=exact>0?exact:RoadLimitGeometry.matchDriving(region.zones,lon,lat,radius,bearing,time);
+                near=exact==0&&limit>0;
+                int[] ahead=RoadLimitGeometry.ahead(region.zones,lon,lat,bearing,limit,range,time);
+                next=new Result(limit,ahead[0],ahead[1],lon,lat,stamp);
             }catch(RuntimeException ignored){}
-            final Result done=next;MAIN.post(()->{busy=false;if(epoch==generation)result=done;});
+            final Result done=next;final boolean estimated=near;MAIN.post(()->{matching=false;if(epoch==generation){result=done;approximate=estimated;status=done.current>0?"CHECK ROAD SIGNS":"NO CLEAR ROAD MATCH";}});
         });
     }
-    private static void load(Context c,String key,int x,int y)throws Exception{
-        File dir=new File(c.getCacheDir(),"nzta-speed-tiles");if(!dir.exists()&&!dir.mkdirs())throw new IOException("cache");
+    private static Tile load(Context c,String key,int x,int y)throws Exception{
+        // New cache version: do not reuse old bloated historical responses.
+        File dir=new File(c.getCacheDir(),"nzta-speed-tiles-v2");if(!dir.exists()&&!dir.mkdirs())throw new IOException("cache");
         File file=new File(dir,key+".json");long now=System.currentTimeMillis();
         if(file.isFile()&&now>=file.lastModified()&&now-file.lastModified()<=TTL&&file.length()<=MAX_BYTES){
-            try(InputStream in=new FileInputStream(file)){loaded=parse(read(in));loadedKey=key;loadedAt=file.lastModified();return;}catch(Exception e){file.delete();}
+            try(InputStream in=new FileInputStream(file)){return new Tile(x,y,file.lastModified(),parse(read(in)));}catch(Exception e){file.delete();}
         }
-        // Expanded tile covers the selected 500 m preview plus GPS uncertainty.
-        String bbox=String.format(Locale.US,"%.5f,%.5f,%.5f,%.5f",x/100d-.012,y/100d-.012,(x+1)/100d+.012,(y+1)/100d+.012);
+        String bbox=String.format(Locale.US,"%.5f,%.5f,%.5f,%.5f",x/100d-PAD,y/100d-PAD,(x+1)/100d+PAD,(y+1)/100d+PAD);
         String fields="speedCategoryName,speedLimitZoneValue,speedLimitZoneStartDate,speedLimitZoneEndDate,whenEffective,whenIneffective,SeperateLaneSpeeds";
-        String query="where=1%3D1&geometry="+URLEncoder.encode(bbox,"UTF-8")+"&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&spatialRel=esriSpatialRelIntersects&outFields="+URLEncoder.encode(fields,"UTF-8")+"&returnGeometry=true&f=json";
+        java.text.SimpleDateFormat format=new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.US);format.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        String cutoff=format.format(new Date(now-TTL));
+        String where="(speedLimitZoneEndDate IS NULL OR speedLimitZoneEndDate > TIMESTAMP '"+cutoff+"') AND (whenIneffective IS NULL OR whenIneffective > TIMESTAMP '"+cutoff+"')";
+        String query="where="+URLEncoder.encode(where,"UTF-8")+"&geometry="+URLEncoder.encode(bbox,"UTF-8")+"&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&spatialRel=esriSpatialRelIntersects&outFields="+URLEncoder.encode(fields,"UTF-8")+"&returnGeometry=true&maxAllowableOffset=0.00001&geometryPrecision=6&f=json";
         HttpURLConnection con=(HttpURLConnection)new java.net.URL(URL+"?"+query).openConnection();
         con.setConnectTimeout(6000);con.setReadTimeout(8000);con.setInstanceFollowRedirects(false);
         byte[] bytes;
         try{if(con.getResponseCode()!=200)throw new IOException("HTTP "+con.getResponseCode());try(InputStream in=con.getInputStream()){bytes=read(in);}}finally{con.disconnect();}
         List<RoadLimitGeometry.Zone> parsed=parse(bytes);
-        loaded=parsed;loadedKey=key;loadedAt=now;
         try(FileOutputStream out=new FileOutputStream(file)){out.write(bytes);}catch(IOException ignored){file.delete();}
         File[] files=dir.listFiles();if(files!=null&&files.length>MAX_TILES){Arrays.sort(files,Comparator.comparingLong(File::lastModified));for(int i=0;i<files.length-MAX_TILES;i++)files[i].delete();}
+        return new Tile(x,y,now,parsed);
     }
     private static byte[] read(InputStream in)throws IOException{
         ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buffer=new byte[8192];int n;
@@ -110,7 +139,7 @@ final class RoadLimits {
             int speed=a.optInt("speedLimitZoneValue",0);
             long from=Math.max(date(a,"speedLimitZoneStartDate"),date(a,"whenEffective")),end=date(a,"speedLimitZoneEndDate"),inactive=date(a,"whenIneffective"),to=end>0&&inactive>0?Math.min(end,inactive):Math.max(end,inactive);
             // Only permanent, unambiguous limits: variable/seasonal/emergency records block a guess.
-            if(!category.startsWith("permanent")||!ordinaryLane||speed<10||speed>110||from<=0)speed=0;
+            if(!category.startsWith("permanent")||!ordinaryLane||speed<10||speed>110||(a.isNull("speedLimitZoneStartDate")&&a.isNull("whenEffective")))speed=0;
             zones.add(new RoadLimitGeometry.Zone(speed,from,to,points));
         }
         return zones;
