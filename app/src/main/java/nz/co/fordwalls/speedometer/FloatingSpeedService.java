@@ -59,6 +59,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         NotificationManager nm=getSystemService(NotificationManager.class);
         if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL)==null||nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE){shutdown();return;}
         if(!dashboardOwnsGps&&fix>0&&SystemClock.elapsedRealtime()-fix>5000)invalidateFix();
+        if(widget!=null&&RoadLimits.enabled(prefs))widget.invalidate();
         publishSpeedNotice();SpeedNotice.inspectBackground(FloatingSpeedService.this);handler.postDelayed(this,500);
     }};
     static boolean isActive(){return active!=null;}
@@ -314,9 +315,12 @@ public final class FloatingSpeedService extends Service implements LocationListe
             paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));paint.setColor(0xff28343e);
             c.drawRoundRect(bounds,radius,radius,paint);paint.setStyle(Paint.Style.FILL);
             float unitSize=Math.max(dp(10),w*.105f);
-            display.draw(c,value,w/2f,h*.40f,w*.90f,h*.70f,color,3);
+            boolean road=RoadLimits.enabled(prefs)&&!demoOnly;RoadLimits.Result roadInfo=road?RoadLimits.current(prefs):RoadLimits.Result.UNKNOWN;
+            float cx=road?w*.34f:w/2f;
+            display.draw(c,value,cx,h*.40f,w*(road?.62f:.90f),h*.70f,color,3);
+            if(road){RoadLimitBadge.sign(c,paint,w*.81f,h*.34f,Math.min(w*.15f,h*.24f),roadInfo.current);if(roadInfo.ahead>0)RoadLimitBadge.label(c,paint,roadInfo.ahead+" AHEAD",w*.81f,h*.82f,Math.max(dp(6),w*.075f),0xffffa51c);else RoadLimitBadge.label(c,paint,"MAP",w*.81f,h*.82f,Math.max(dp(6),w*.075f),0xffa7b5c7);}
             paint.setTextSize(unitSize);paint.setTypeface(Typeface.DEFAULT);paint.setTextAlign(Paint.Align.CENTER);paint.setColor(color);
-            display.mixed(c,suffix,w/2f,h*.93f,paint,color);
+            display.mixed(c,suffix,cx,h*.93f,paint,color);
             // Apply alpha to the actual bitmap pixels on the software Canvas.
             if(visualAlpha<255)c.drawColor((visualAlpha<<24)|0x00ffffff,PorterDuff.Mode.DST_IN);
             canvas.drawBitmap(buffer,0,0,composite);
@@ -391,7 +395,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         }
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);hideAdjustments();if(widget!=null&&!closing){place();applyTouchFlags();try{wm.updateViewLayout(widget,params);}catch(RuntimeException ignored){}}}
-    private void invalidateFix(){lastStamp=fix=0;last=Double.NaN;SpeedWidget.clearFix(this);if(widget!=null)widget.setReading("--",SpeedBands.unit(mph),0xffa7b5c7);publishSpeedNotice();}
+    private void invalidateFix(){RoadLimits.clear();lastStamp=fix=0;last=Double.NaN;SpeedWidget.clearFix(this);if(widget!=null)widget.setReading("--",SpeedBands.unit(mph),0xffa7b5c7);publishSpeedNotice();}
     @Override public void onProviderEnabled(String provider){}
     @Override public void onProviderDisabled(String provider){if(!dashboardOwnsGps)invalidateFix();}
     @Override public void onStatusChanged(String provider,int status,Bundle extras){}
@@ -400,16 +404,18 @@ public final class FloatingSpeedService extends Service implements LocationListe
         long now=SystemClock.elapsedRealtime(),stamp=l.getElapsedRealtimeNanos()/1000000;
         if(stamp<trackingSinceMs)return;
         if(now-stamp>5000||stamp>now+1000||!l.hasSpeed()||!l.hasAccuracy()||l.getAccuracy()>40||(l.hasSpeedAccuracy()&&l.getSpeedAccuracyMetersPerSecond()>2.5f)||!Float.isFinite(l.getSpeed())||l.getSpeed()<0){invalidateFix();return;}
+        RoadLimits.sample(this,prefs,l);
         double s=l.getSpeed();if(s<.45)s=0;
         if(lastStamp>0&&stamp>lastStamp&&stamp-lastStamp<=5000&&Double.isFinite(last)){
             double dt=(stamp-lastStamp)/1000.0,d=(last+s)*.5*dt;metres+=d;total+=d;averageMetres+=d;seconds+=dt;lifetime.addInterval(lastStamp,stamp,last,s,0);savedAverageMoving.addInterval(lastStamp,stamp,last,s,0);DrivingStats.sessionInterval(lastStamp,stamp,last,s);
         }
         if(daily!=null)daily.sample(System.currentTimeMillis(),now,lastStamp,stamp,last,s);
         lastStamp=fix=stamp;last=s;double kmh=s*3.6;max=Math.max(max,kmh);lifetime.add(0,0,kmh);DrivingStats.sessionSpeed(stamp,kmh);SessionHistory.note(vehicleId,System.currentTimeMillis()-(now-stamp));
-        int color=colours?bands.displayColour(kmh,mph):baseColour;
+        int mapped=RoadLimits.effective(prefs,vehicleId);
+        int color=mapped>0&&prefs.getBoolean("roadAutoColour",false)?RoadLimitBadge.speedColour(kmh,mapped):colours?bands.displayColour(kmh,mph):baseColour;
         if(widget!=null)widget.setReading(Long.toString(Math.round(SpeedBands.display(kmh,mph))),SpeedBands.unit(mph),color);
         SpeedWidget.sample(this,kmh,color);publishSpeedNotice();
-        if(alerts&&kmh>limit&&now-lastBeep>3500){lastBeep=now;try{if(tone==null)tone=new ToneGenerator(AudioManager.STREAM_MUSIC,55);tone.startTone(ToneGenerator.TONE_PROP_BEEP,180);}catch(RuntimeException ignored){}}
+        if(((alerts&&kmh>limit)||(prefs.getBoolean("roadAutoWarning",false)&&mapped>0&&kmh>mapped))&&now-lastBeep>3500){lastBeep=now;try{if(tone==null)tone=new ToneGenerator(AudioManager.STREAM_MUSIC,55);tone.startTone(ToneGenerator.TONE_PROP_BEEP,180);}catch(RuntimeException ignored){}}
         if(now-lastSave>10000){lastSave=now;persist();}
     }
     private void persist(){
@@ -421,7 +427,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     }
     private void shutdown(){shutdown(false);}
     private void shutdown(boolean keepWidget){
-        if(closing)return;keepWidget|=dashboardOwnsGps&&MainActivity.isTracking();closing=true;handler.removeCallbacksAndMessages(null);
+        if(closing)return;keepWidget|=dashboardOwnsGps&&MainActivity.isTracking();if(!dashboardOwnsGps)RoadLimits.clear();closing=true;handler.removeCallbacksAndMessages(null);
         if(demoOnly){DemoSession.end();SpeedWidget.setEnabled(this,false);MainActivity.refreshDemo(this);}
         if(lm!=null)lm.removeUpdates(this);persist();if(started&&!demoOnly&&!keepWidget&&prefs!=null)SessionHistory.finish(prefs);rememberPosition();hideAdjustments();
         if(widget!=null&&wm!=null){try{wm.removeView(widget);}catch(RuntimeException ignored){}}
