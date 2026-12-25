@@ -78,7 +78,6 @@ final class RoadLimitGeometry {
             if(next==0){if(++gaps>1)return new int[]{0,0};continue;}
             gaps=0;
             if(next!=current){
-                if(next>current)return new int[]{0,0};
                 int confirm=match(zones,lon+(d+20)*Math.sin(rad)/sx,lat+(d+20)*Math.cos(rad)/111320,0,now);
                 return confirm==next?new int[]{next,d}:new int[]{0,0};
             }
