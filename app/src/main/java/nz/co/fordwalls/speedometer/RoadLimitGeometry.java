@@ -1,0 +1,67 @@
+package nz.co.fordwalls.speedometer;
+
+import java.util.List;
+
+/** Pure NZTA polygon matching; zero means unknown, never a guessed limit. */
+final class RoadLimitGeometry {
+    static final class Zone {
+        final int limit;
+        final long from,to;
+        final double[][] rings;
+        final double minX,minY,maxX,maxY;
+        Zone(int limit,long from,long to,double[][] rings){
+            this.limit=limit;this.from=from;this.to=to;this.rings=rings;
+            double x0=Double.POSITIVE_INFINITY,y0=x0,x1=Double.NEGATIVE_INFINITY,y1=x1;
+            for(double[] r:rings)for(int i=0;i+1<r.length;i+=2){x0=Math.min(x0,r[i]);x1=Math.max(x1,r[i]);y0=Math.min(y0,r[i+1]);y1=Math.max(y1,r[i+1]);}
+            minX=x0;minY=y0;maxX=x1;maxY=y1;
+        }
+        boolean active(long now){return (from<=0||now>=from)&&(to<=0||now<to);}
+        // 1 inside, 2 near boundary, 0 outside. Even/odd handles islands and holes.
+        int relation(double lon,double lat,double radius){
+            double sx=111320*Math.cos(Math.toRadians(lat)),sy=111320;
+            if(lon<minX-radius/sx||lon>maxX+radius/sx||lat<minY-radius/sy||lat>maxY+radius/sy)return 0;
+            boolean inside=false,near=false;
+            for(double[] r:rings){
+                int n=r.length;if(n<6)continue;
+                for(int i=0,j=n-2;i<n;j=i,i+=2){
+                    double ax=r[j]-lon,ay=r[j+1]-lat,bx=r[i]-lon,by=r[i+1]-lat;
+                    if((ay>0)!=(by>0)&&ax+(bx-ax)*(-ay)/(by-ay)>0)inside=!inside;
+                    if(radius>0&&!near){
+                        double x=ax*sx,y=ay*sy,dx=(bx-ax)*sx,dy=(by-ay)*sy,d=dx*dx+dy*dy;
+                        double t=d==0?0:Math.max(0,Math.min(1,-(x*dx+y*dy)/d));
+                        near=Math.hypot(x+t*dx,y+t*dy)<=radius;
+                    }
+                }
+            }
+            return inside?1:near?2:0;
+        }
+    }
+    static int match(List<Zone> zones,double lon,double lat,double radius,long now){
+        int found=0;boolean inside=false;
+        for(Zone z:zones){
+            if(!z.active(now))continue;
+            int rel=z.relation(lon,lat,radius);if(rel==0)continue;
+            if(z.limit<=0||(found!=0&&found!=z.limit))return 0;
+            found=z.limit;inside|=rel==1;
+        }
+        return inside?found:0;
+    }
+    static int[] ahead(List<Zone> zones,double lon,double lat,double bearing,int current,int range,long now){
+        if(current<=0||range<=0||!Double.isFinite(bearing))return new int[]{0,0};
+        double rad=Math.toRadians(bearing),sx=111320*Math.cos(Math.toRadians(lat));
+        // Only warn on a continuous straight projection through known polygons.
+        int gaps=0;
+        for(int d=20;d<=range;d+=20){
+            int next=match(zones,lon+d*Math.sin(rad)/sx,lat+d*Math.cos(rad)/111320,0,now);
+            if(next==0){if(++gaps>1)return new int[]{0,0};continue;}
+            gaps=0;
+            if(next!=current){
+                if(next>current)return new int[]{0,0};
+                int confirm=match(zones,lon+(d+20)*Math.sin(rad)/sx,lat+(d+20)*Math.cos(rad)/111320,0,now);
+                return confirm==next?new int[]{next,d}:new int[]{0,0};
+            }
+        }
+        return new int[]{0,0};
+    }
+    static int effective(int road,int cap){return road>0?(cap>0?Math.min(road,cap):road):0;}
+}
