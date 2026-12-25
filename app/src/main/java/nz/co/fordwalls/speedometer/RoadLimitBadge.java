@@ -28,8 +28,8 @@ final class RoadLimitBadge extends View {
         float radius=Math.min(h*.40f,w*.07f),x=w*.075f,mid=h*.50f;
         sign(c,p,x,mid,radius,r.current);
         float left=w*.28f;label(c,p,"NZTA MAP · km/h",left,h*.43f,Math.min(h*.25f,w*.034f),0xffb6c0cb);
-        if(cap>0)label(c,p,"VEHICLE MAX "+cap,left,h*.79f,Math.min(h*.23f,w*.032f),0xffd6dee5);
-        else label(c,p,r.current>0?"CHECK ROAD SIGNS":"LIMIT UNKNOWN",left,h*.79f,Math.min(h*.23f,w*.032f),0xffa7b5c7);
+        if(cap>0&&r.current>0&&!RoadLimits.approximate(prefs))label(c,p,"VEHICLE MAX "+cap,left,h*.79f,Math.min(h*.23f,w*.032f),0xffd6dee5);
+        else label(c,p,RoadLimits.status(prefs),left,h*.79f,Math.min(h*.23f,w*.032f),0xffa7b5c7);
         if(r.ahead>0){label(c,p,r.ahead+" AHEAD",w*.78f,h*.43f,Math.min(h*.35f,w*.045f),0xffffa51c);label(c,p,"~"+r.distance+" m · straight ahead",w*.78f,h*.81f,Math.min(h*.24f,w*.034f),0xffffa51c);}
     }
 }
