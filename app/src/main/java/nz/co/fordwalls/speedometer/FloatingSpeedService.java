@@ -318,7 +318,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
             boolean road=RoadLimits.enabled(prefs)&&!demoOnly;RoadLimits.Result roadInfo=road?RoadLimits.current(prefs):RoadLimits.Result.UNKNOWN;
             float cx=road?w*.34f:w/2f;
             display.draw(c,value,cx,h*.40f,w*(road?.62f:.90f),h*.70f,color,3);
-            if(road){RoadLimitBadge.sign(c,paint,w*.81f,h*.34f,Math.min(w*.15f,h*.24f),roadInfo.current);if(roadInfo.ahead>0)RoadLimitBadge.label(c,paint,roadInfo.ahead+" AHEAD",w*.81f,h*.82f,Math.max(dp(6),w*.075f),0xffffa51c);else RoadLimitBadge.label(c,paint,"MAP",w*.81f,h*.82f,Math.max(dp(6),w*.075f),0xffa7b5c7);}
+            if(road){RoadLimitBadge.sign(c,paint,w*.81f,h*.34f,Math.min(w*.15f,h*.24f),roadInfo.current);if(roadInfo.ahead>0)RoadLimitBadge.label(c,paint,roadInfo.ahead+" AHEAD",w*.81f,h*.82f,Math.max(dp(6),w*.075f),0xffffa51c);else RoadLimitBadge.label(c,paint,RoadLimits.approximate(prefs)?"EST.":"MAP",w*.81f,h*.82f,Math.max(dp(6),w*.075f),0xffa7b5c7);}
             paint.setTextSize(unitSize);paint.setTypeface(Typeface.DEFAULT);paint.setTextAlign(Paint.Align.CENTER);paint.setColor(color);
             display.mixed(c,suffix,cx,h*.93f,paint,color);
             // Apply alpha to the actual bitmap pixels on the software Canvas.
