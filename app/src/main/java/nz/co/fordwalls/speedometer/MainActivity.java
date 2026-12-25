@@ -27,6 +27,7 @@ public class MainActivity extends Activity implements LocationListener {
     private LocationManager lm;
     private android.content.SharedPreferences prefs;
     private Dashboard dash;
+    private RoadLimitBadge roadBadge;
     private AppUpdater updater;
     private LinearLayout controls;
     private Button modeBtn, lockBtn, settingsBtn, vehicleBtn, performanceBtn, runBtn, floatBtn, historyBtn, moreBtn;
@@ -67,7 +68,7 @@ public class MainActivity extends Activity implements LocationListener {
     private final Runnable tick=new Runnable(){public void run(){
         if(!running)return;
         if(fixMs>0 && SystemClock.elapsedRealtime()-fixMs>STALE){invalidateFix("GPS signal lost");}
-        dash.invalidate();publishSpeedNotice();
+        dash.invalidate();if(roadBadge!=null)roadBadge.invalidate();publishSpeedNotice();
         handler.postDelayed(this,250);
     }};
     private final Runnable dailyRefresh=new Runnable(){public void run(){
@@ -95,6 +96,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(!FloatingSpeedService.isActive())SessionHistory.restart(prefs,SystemClock.elapsedRealtime());
         lm=(LocationManager)getSystemService(LOCATION_SERVICE);
         LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Color.BLACK);
+        roadBadge=new RoadLimitBadge(this,prefs,()->vehicleId);root.addView(roadBadge,new LinearLayout.LayoutParams(-1,dp(48)));
         dash=new Dashboard(); root.addView(dash,new LinearLayout.LayoutParams(-1,0,1));
         controls=new LinearLayout(this); controls.setGravity(Gravity.CENTER); controls.setPadding(dp(6),dp(3),dp(6),dp(8));
         modeBtn=button("MODE"); lockBtn=button("LOCK"); settingsBtn=button("SETTINGS");
@@ -139,6 +141,7 @@ public class MainActivity extends Activity implements LocationListener {
     private double displayedKmh(){return DemoSession.active()?DemoSession.speed():speed;}
     private int speedColour(){
         double value=displayedKmh();if(!Double.isFinite(value))return 0xffa7b5c7;
+        int mapped=RoadLimits.effective(prefs,vehicleId);if(mapped>0&&prefs.getBoolean("roadAutoColour",false))return RoadLimitBadge.speedColour(value,mapped);
         return colourBands?bands.displayColour(value,mph):accent();
     }
     private double displaySpeed(double kmh){return SpeedBands.display(kmh,mph);}
@@ -148,6 +151,7 @@ public class MainActivity extends Activity implements LocationListener {
     private void refreshControls(){
         // GONE returns the toolbar space to the speed display; swipe navigates modes.
         controls.setVisibility(minimalMode()?View.GONE:View.VISIBLE);
+        if(roadBadge!=null){roadBadge.setVisibility(RoadLimits.enabled(prefs)&&!performance&&!DemoSession.active()?View.VISIBLE:View.GONE);roadBadge.invalidate();}
         modeBtn.setText(mode==0?"DIGITAL":mode==1?"ANALOGUE":mode==2?"MIN\nDIGITAL":"MIN\nANALOGUE");
         lockBtn.setText(locked?"HOLD TO UNLOCK":"LOCK");
         floatBtn.setText(FloatingSpeedService.hasOverlay()?"FLOAT ON":"FLOAT");
@@ -352,7 +356,7 @@ public class MainActivity extends Activity implements LocationListener {
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,500,0,this,Looper.getMainLooper());
         }catch(SecurityException|IllegalArgumentException e){invalidateFix("GPS unavailable");}
     }
-    private void invalidateFix(String status){if(run.active()){run.invalidate(status);if(runBtn!=null)refreshControls();}speed=Double.NaN;prevSpeed=Double.NaN;prevMs=0;fixMs=0;accuracy=Float.NaN;altitude=Double.NaN;bearing=Float.NaN;gps=status;SpeedWidget.clearFix(this);if(dash!=null)dash.invalidate();if(running&&!handingOff){FloatingSpeedService.showDashboardReading(Double.NaN,mph,0xffa7b5c7);publishSpeedNotice();}}
+    private void invalidateFix(String status){RoadLimits.clear();if(roadBadge!=null)roadBadge.invalidate();if(run.active()){run.invalidate(status);if(runBtn!=null)refreshControls();}speed=Double.NaN;prevSpeed=Double.NaN;prevMs=0;fixMs=0;accuracy=Float.NaN;altitude=Double.NaN;bearing=Float.NaN;gps=status;SpeedWidget.clearFix(this);if(dash!=null)dash.invalidate();if(running&&!handingOff){FloatingSpeedService.showDashboardReading(Double.NaN,mph,0xffa7b5c7);publishSpeedNotice();}}
     @Override public void onProviderEnabled(String provider){if(running)startGPS();}
     @Override public void onProviderDisabled(String provider){invalidateFix("GPS disabled");}
     @Override public void onStatusChanged(String provider,int status,Bundle extras){}
@@ -363,6 +367,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(now-stamp>STALE || stamp>now+1000 || !l.hasSpeed() || !l.hasAccuracy() || l.getAccuracy()>40 || (l.hasSpeedAccuracy() && l.getSpeedAccuracyMetersPerSecond()>2.5f) || !Float.isFinite(l.getSpeed()) || l.getSpeed()<0){
             invalidateFix("GPS speed uncertain");return;
         }
+        RoadLimits.sample(this,prefs,l);
         double s=l.getSpeed();if(s<0.45)s=0;
         if(performance&&run.active()){
             if(!l.hasSpeedAccuracy()||l.getSpeedAccuracyMetersPerSecond()>1.5f||l.getAccuracy()>20){run.invalidate("GPS accuracy insufficient");refreshControls();}
@@ -380,7 +385,8 @@ public class MainActivity extends Activity implements LocationListener {
         prevMs=stamp;prevSpeed=s;fixMs=stamp;speed=s*3.6;lifetime.add(0,0,speed);DrivingStats.sessionSpeed(stamp,speed);SessionHistory.note(vehicleId,System.currentTimeMillis()-(now-stamp));if(stamp>maxResetMs)max=Math.max(max,speed);accuracy=l.getAccuracy();
         bearing=l.hasBearing()&&speed>4?l.getBearing():Float.NaN;altitude=l.hasAltitude()?l.getAltitude():Double.NaN;
         gps=l.hasSpeedAccuracy()?"GPS available":"GPS speed · accuracy unknown";
-        if(alerts && speed>limit && now-lastBeep>3500){
+        int mappedWarning=RoadLimits.effective(prefs,vehicleId);
+        if(((alerts&&speed>limit)||(prefs.getBoolean("roadAutoWarning",false)&&mappedWarning>0&&speed>mappedWarning))&&now-lastBeep>3500){
             lastBeep=now;try{if(tone==null)tone=new ToneGenerator(AudioManager.STREAM_MUSIC,55);tone.startTone(ToneGenerator.TONE_PROP_BEEP,180);}catch(RuntimeException ignored){}
         }
         if(now-lastSave>10000){lastSave=now;save();}
@@ -747,6 +753,13 @@ public class MainActivity extends Activity implements LocationListener {
                 boolean imperial=pos==1;if(imperial!=prior[0]){try{int entered=Integer.parseInt(warning.getText().toString());if(entered!=SpeedBands.shown(canonicalWarning[0],prior[0]))canonicalWarning[0]=SpeedBands.canonical(entered,prior[0]);warning.setText(Integer.toString(SpeedBands.shown(canonicalWarning[0],imperial)));}catch(NumberFormatException ignored){}prior[0]=imperial;}refreshRanges.run();
             }
         });
+        LinearLayout road=settingSection(body,"NZTA road speed limits","Map estimate only: follow signs, including temporary and variable limits. Enabling sends nearby map tile requests to NZTA/ArcGIS; recent tiles are cached for offline use.");
+        Switch roadEnabled=settingSwitch(road,"Show mapped road speed limit",RoadLimits.enabled(prefs));
+        Switch roadColour=settingSwitch(road,"Colour speed by mapped limit",prefs.getBoolean("roadAutoColour",false));
+        Switch roadBeep=settingSwitch(road,"Audible mapped overspeed warning",prefs.getBoolean("roadAutoWarning",false));
+        Switch truckCap=settingSwitch(road,"Heavy vehicle cap (90 km/h) · this profile",RoadLimits.cap(prefs,vehicleId)==90);
+        addLabel(road,"Lower limit ahead · straight-road estimate");Spinner advance=new Spinner(this);advance.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Off","200 metres","500 metres"}));advance.setSelection(RoadLimits.warningRange(prefs)==200?1:RoadLimits.warningRange(prefs)==500?2:0);road.addView(advance);
+        addLabel(road,"Orange preview is approximate and may be unavailable on bends, intersections or variable limits. The current red-bordered sign changes only after the mapped zone is reached.");
         LinearLayout demo=settingSection(body,"Function test","Show a simulated speed sweep without recording driving data.");
         Button demoBtn=settingButton(demo,"Run function test");
         LinearLayout tracking=settingSection(body,"Tracking & widgets","Double tap the speed display or either home widget to start or stop GPS. Paused tracking stays off when the app is reopened.");
@@ -785,7 +798,7 @@ public class MainActivity extends Activity implements LocationListener {
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             boolean imperial=units.getSelectedItemPosition()==1;int value;try{int entered=Integer.parseInt(warning.getText().toString());value=entered==SpeedBands.shown(canonicalWarning[0],imperial)?canonicalWarning[0]:SpeedBands.canonical(entered,imperial);}catch(Exception e){value=0;}
             if(value<10||value>300){warning.setError("Enter "+SpeedBands.shown(10,imperial)+" to "+SpeedBands.shown(300,imperial)+" "+SpeedBands.unit(imperial));return;}
-            statView=statsView.getSelectedItemPosition();DailyStats.changeReset(prefs,dailyReset[0]);scheduleDailyRefresh();prefs.edit().putInt(vk("statView"),statView).putInt("sessionHistoryMinimumSeconds",SessionHistoryPolicy.OPTIONS[historyMinimum.getSelectedItemPosition()]).putBoolean("averageMovingOnly",movingOnly.isChecked()).putBoolean("speedNotification",notice.isChecked()).putBoolean("speedOnLockScreen",aod.isChecked()).putBoolean("offsetTicks",tickStyle.getSelectedItemPosition()==1).apply();clearSpeedNotice();
+            statView=statsView.getSelectedItemPosition();DailyStats.changeReset(prefs,dailyReset[0]);scheduleDailyRefresh();RoadLimits.clear();prefs.edit().putBoolean("roadLimitsEnabled",roadEnabled.isChecked()).putBoolean("roadAutoColour",roadColour.isChecked()).putBoolean("roadAutoWarning",roadBeep.isChecked()).putInt(vk("roadCap"),truckCap.isChecked()?90:0).putInt("roadAdvance",new int[]{0,200,500}[advance.getSelectedItemPosition()]).putInt(vk("statView"),statView).putInt("sessionHistoryMinimumSeconds",SessionHistoryPolicy.OPTIONS[historyMinimum.getSelectedItemPosition()]).putBoolean("averageMovingOnly",movingOnly.isChecked()).putBoolean("speedNotification",notice.isChecked()).putBoolean("speedOnLockScreen",aod.isChecked()).putBoolean("offsetTicks",tickStyle.getSelectedItemPosition()==1).apply();clearSpeedNotice();
             mph=imperial;limit=value;theme=colours.getSelectedItemPosition();range=rr[ranges.getSelectedItemPosition()];
             awake=keep.isChecked();night=dim.isChecked();alerts=beep.isChecked();autoUpdate=update.isChecked();colourBands=visual.isChecked();bands=draft[0];save();applyScreen();refreshControls();SpeedWidget.sample(this,speed,speedColour());SpeedWidget.renderAll(this);publishSpeedNotice();dialog.dismiss();
         }));dialog.show();
