@@ -479,10 +479,38 @@ public class MainActivity extends Activity implements LocationListener {
             .putBoolean("speedMph",mph).putBoolean("awake",awake).putBoolean("night",night).putBoolean("alerts",alerts).putBoolean("autoUpdate",autoUpdate)
             .putFloat("metres",(float)metres).putFloat("seconds",(float)validSeconds).putFloat("max",(float)max).apply();
     }
+    // Android owns this channel, not FW Speedometer. Only navigate to the user's settings.
+    private void openOverlayWarningSettings(){
+        if(!FloatingSpeedService.hasOverlay()){
+            new AlertDialog.Builder(this).setTitle("Android overlay warning")
+                .setMessage("While parked, turn on the floating widget first. Android may only create this notification category while the widget is visible. Then open FLOAT and choose Android overlay warning settings.")
+                .setPositiveButton("Close",null).show();return;
+        }
+        new AlertDialog.Builder(this).setTitle("Android overlay warning")
+            .setMessage("Android controls the separate 'displaying over other apps' notification. If your phone allows it, turn off only the FW Speedometer overlay-warning category. Keep Appear on top permission and the app's own Unlock / Stop notification enabled. If the page closes or the category is missing, long-press the Android System warning and open its notification settings. On Samsung, enable Manage notification categories for each app in Notifications > Advanced settings.")
+            .setNegativeButton("Cancel",null)
+            .setNeutralButton("System categories",(d,w)->openAndroidSystemNotificationSettings())
+            .setPositiveButton("Open specific category",(d,w)->{
+                Intent intent=new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,"android")
+                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,"com.android.server.wm.AlertWindowNotification - "+getPackageName());
+                try{startActivity(intent);}catch(ActivityNotFoundException|SecurityException e){openAndroidSystemNotificationSettings();}
+            }).show();
+    }
+    private void openAndroidSystemNotificationSettings(){
+        try{startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,"android"));}
+        catch(ActivityNotFoundException|SecurityException e){
+            new AlertDialog.Builder(this).setTitle("Notification settings unavailable")
+                .setMessage("Long-press the Android System overlay notification and open its category settings if offered. Your device may not allow this warning to be disabled.")
+                .setPositiveButton("Close",null).show();
+        }
+    }
     private void overlaySettings(){
         if(locked||handingOff||SpeedWidget.paused(this))return;
         if(FloatingSpeedService.hasOverlay()){
             FwPanel activePanel=new FwPanel("Floating speedometer","The widget stays visible over the dashboard and other apps. Drag it while unlocked; use its notification to lock or unlock it.",false);
+            panelButton(activePanel.body,"Android overlay warning settings",false,()->{activePanel.close();openOverlayWarningSettings();});
             panelButton(activePanel.actions,"Hide floating widget",false,()->{activePanel.close();FloatingSpeedService.hideOverlayForDashboard();refreshControls();publishSpeedNotice();});
             panelButton(activePanel.actions,"Keep visible",true,activePanel::close);activePanel.show();return;
         }
@@ -789,6 +817,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(!ALL_TIME.equals(vehicleId))settingButton(tracking,"Reset saved maximum speed").setOnClickListener(v->resetStatistic(1,true));
         if(!ALL_TIME.equals(vehicleId))settingButton(tracking,"Reset saved average speed").setOnClickListener(v->resetStatistic(2,true));
         settingButton(tracking,"Widget notifications").setOnClickListener(v->{if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFICATION_PERMISSION);else startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));});
+        settingButton(tracking,"Android overlay warning settings").setOnClickListener(v->openOverlayWarningSettings());
         settingButton(tracking,"Location settings").setOnClickListener(v->{if(!precise())requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},PERMISSION);else startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS));});
         LinearLayout software=settingSection(body,"App updates","Installed version "+BuildConfig.VERSION_NAME);
         Switch update=settingSwitch(software,"Automatic update checks",autoUpdate);settingButton(software,"Check for update").setOnClickListener(v->checkUpdate(true));
