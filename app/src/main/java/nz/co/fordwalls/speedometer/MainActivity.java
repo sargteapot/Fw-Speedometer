@@ -506,10 +506,24 @@ public class MainActivity extends Activity implements LocationListener {
                 .setPositiveButton("Close",null).show();
         }
     }
+    private void tapTransparencySettings(){
+        final int min=Math.min(80,100-FloatingSpeedService.maximumOpacityPercent(this));
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(20),dp(10),dp(20),dp(8));
+        addLabel(body,"Only used during the temporary tap-through period. Normal transparency is restored automatically. Android requires a minimum level of transparency to allow touches through.");
+        TextView label=new TextView(this);label.setTextColor(0xffe3eaf0);body.addView(label);
+        SeekBar slider=new SeekBar(this);slider.setMax(80-min);
+        slider.setProgress(Math.max(0,Math.min(80-min,100-prefs.getInt("overlayTapAlpha",prefs.getInt("overlayAlpha",85))-min)));body.addView(slider);
+        Runnable update=()->label.setText("Tap-through transparency: "+(min+slider.getProgress())+"%");
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}public void onProgressChanged(SeekBar b,int value,boolean user){update.run();}});update.run();
+        new AlertDialog.Builder(this).setTitle("Tap-through transparency").setView(body).setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{
+            prefs.edit().putInt("overlayTapAlpha",100-min-slider.getProgress()).apply();FloatingSpeedService.refreshTapOpacity();
+        }).show();
+    }
     private void overlaySettings(){
         if(locked||handingOff||SpeedWidget.paused(this))return;
         if(FloatingSpeedService.hasOverlay()){
             FwPanel activePanel=new FwPanel("Floating speedometer","The widget stays visible over the dashboard and other apps. Drag it while unlocked; use its notification to lock or unlock it.",false);
+            panelButton(activePanel.body,"Tap-through transparency",false,()->{activePanel.close();tapTransparencySettings();});
             panelButton(activePanel.body,"Android overlay warning settings",false,()->{activePanel.close();openOverlayWarningSettings();});
             panelButton(activePanel.actions,"Hide floating widget",false,()->{activePanel.close();FloatingSpeedService.hideOverlayForDashboard();refreshControls();publishSpeedNotice();});
             panelButton(activePanel.actions,"Keep visible",true,activePanel::close);activePanel.show();return;
@@ -522,6 +536,7 @@ public class MainActivity extends Activity implements LocationListener {
         ColorStateList checkColours=new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{android.R.attr.state_checked},new int[]{}},new int[]{0xff46515b,accent(),0xff80909d});
         for(CheckBox b:new CheckBox[]{startLocked,touchThrough,tapThrough}){b.setTextSize(14);b.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{0xff77828c,0xffedf3f8}));b.setButtonTintList(checkColours);b.setMinHeight(dp(44));}
         panelText(behaviour,"Temporary mode: tap the widget, then the app underneath.",12,0xffaebdca,false);
+        panelButton(behaviour,"Tap-through transparency",false,()->tapTransparencySettings());
         LinearLayout body=panelCard(panel.body);panelText(body,"Appearance",14,accent(),true);
         tapThrough.setEnabled(!touchThrough.isChecked());
         TextView sizeText=panelText(body,"",13,0xffd9e4ed,true);
