@@ -19,6 +19,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     static final String CHANNEL="floating_speed";
     static final String HOME_WIDGET="nz.co.fordwalls.speedometer.HOME_WIDGET";
     static final String STATUS_ONLY="nz.co.fordwalls.speedometer.STATUS_ONLY";
+    static final String SHOW_OVERLAY="nz.co.fordwalls.speedometer.SHOW_OVERLAY";
     static final String DEMO="nz.co.fordwalls.speedometer.DEMO";
     private static final String STOP="nz.co.fordwalls.speedometer.STOP_FLOAT",LOCK="nz.co.fordwalls.speedometer.LOCK_FLOAT",UNLOCK="nz.co.fordwalls.speedometer.UNLOCK_FLOAT";
     private final Handler handler=new Handler(Looper.getMainLooper());
@@ -28,7 +29,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     private OverlayView widget;
     private boolean positionLoaded;
     // Keep the overlay window alive while the activity is the sole GPS/statistics owner.
-    private boolean dashboardOwnsGps;
+    private boolean dashboardOwnsGps,overlayOnlyStart;
     private LinearLayout adjustPanel;
     private WindowManager.LayoutParams adjustParams;
     private LocationManager lm;
@@ -107,6 +108,51 @@ public final class FloatingSpeedService extends Service implements LocationListe
         int theme=prefs.getInt(key("theme"),0);baseColour=theme==1?0xff48baff:theme==2?0xffeff3f7:0xffffa51c;
         colours=prefs.getBoolean(key("colourBands"),true);bands=SpeedBands.decode(prefs.getString(key("bands"),""));limit=prefs.getInt(key("limit"),90);alerts=prefs.getBoolean(key("alerts"),false);
     }
+    // Launcher toggle is independent of the master tracking switch.
+    static void toggleFromWidget(Context c){
+        if(DemoSession.active()){Toast.makeText(c,"Stop the demo first",Toast.LENGTH_SHORT).show();return;}
+        if(hasOverlay()){active.hideFromWidget();return;}
+        if(!Settings.canDrawOverlays(c)||c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED||!SpeedWidget.notificationsAllowed(c)){
+            Toast.makeText(c,"Open FW Speedometer and set up FLOAT permissions first.",Toast.LENGTH_LONG).show();return;
+        }
+        LocationManager manager=c.getSystemService(LocationManager.class);
+        if(manager==null||!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)){Toast.makeText(c,"Enable GPS first",Toast.LENGTH_LONG).show();return;}
+        if(active!=null&&!active.closing&&active.started){active.showFromWidget();return;}
+        boolean wasTracking=TrackingSwitch.active(c);
+        if(!wasTracking){SessionHistory.restart(c.getSharedPreferences("settings",0),SystemClock.elapsedRealtime());SpeedWidget.setPaused(c,false);SpeedWidget.setEnabled(c,SpeedWidget.present(c));}
+        try{c.startForegroundService(new Intent(c,FloatingSpeedService.class).setAction(SHOW_OVERLAY).putExtra("overlayOnlyStart",!wasTracking));}
+        catch(RuntimeException ex){TrackingSwitch.startingFinished(c,false);Toast.makeText(c,"Open FW Speedometer and start FLOAT first.",Toast.LENGTH_LONG).show();}
+    }
+    private void loadOverlayPreferences(){
+        touchLocked=prefs.getBoolean("overlayLocked",false);touchThrough=prefs.getBoolean("overlayTouchThrough",false);tapThrough=prefs.getBoolean("overlayTapThrough",true);
+        requestedOpacity=OverlayOpacity.requested(prefs.getInt("overlayAlpha",85));
+    }
+    private void showFromWidget(){
+        if(closing||demoOnly||widget!=null)return;
+        boolean oldStatus=statusOnly;
+        try{
+            loadOverlayPreferences();wm=(WindowManager)getSystemService(WINDOW_SERVICE);createWidget();
+            homeOnly=false;statusOnly=false;overlayOnlyStart=false;
+            getSystemService(NotificationManager.class).notify(71,notification());
+        }catch(RuntimeException e){
+            removeOverlayWindow();homeOnly=true;statusOnly=oldStatus;
+            Toast.makeText(this,"Unable to display floating speedometer",Toast.LENGTH_LONG).show();
+        }
+        FloatingToggleWidget.renderAll(this);
+    }
+    private void removeOverlayWindow(){
+        handler.removeCallbacks(restoreSolid);temporaryUntil=0;rememberPosition();hideAdjustments();
+        if(widget!=null&&wm!=null){try{wm.removeView(widget);}catch(RuntimeException ignored){}}
+        widget=null;params=null;positionLoaded=false;
+    }
+    private void hideFromWidget(){
+        if(dashboardOwnsGps&&MainActivity.isTracking()){shutdown(true);return;}
+        if(overlayOnlyStart||(!SpeedWidget.present(this)&&!SpeedNotice.enabled(this))){TrackingSwitch.stop(this,false);return;}
+        removeOverlayWindow();homeOnly=true;statusOnly=!SpeedWidget.present(this);
+        getSystemService(NotificationManager.class).notify(71,notification());
+        FloatingToggleWidget.renderAll(this);
+    }
+    static void refreshTapOpacity(){if(hasOverlay())active.refreshOverlayMode();}
     static void stopForActivity(){if(active!=null)active.shutdown(true);}
     static void stopWidgetSession(Context c){if(active!=null)active.shutdown();}
     @Override public IBinder onBind(Intent i){return null;}
@@ -117,9 +163,11 @@ public final class FloatingSpeedService extends Service implements LocationListe
             else stopSelf();
             return START_NOT_STICKY;
         }
-        if(started){TrackingSwitch.startingFinished(this,true);return START_NOT_STICKY;}
+        if(started){if(i!=null&&SHOW_OVERLAY.equals(i.getAction()))showFromWidget();TrackingSwitch.startingFinished(this,true);return START_NOT_STICKY;}
         if(closing){stopSelf();if(i!=null&&DEMO.equals(i.getAction())){DemoSession.end();SpeedWidget.setEnabled(this,false);MainActivity.refreshDemo(this);}TrackingSwitch.startingFinished(this,false);return START_NOT_STICKY;}
         if(i!=null&&DEMO.equals(i.getAction())){startDemo(i.getBooleanExtra("floating",false));return START_NOT_STICKY;}
+        boolean launcher=i!=null&&SHOW_OVERLAY.equals(i.getAction());
+        overlayOnlyStart=launcher&&i.getBooleanExtra("overlayOnlyStart",false);
         statusOnly=i!=null&&STATUS_ONLY.equals(i.getAction());
         homeOnly=statusOnly||(i!=null&&HOME_WIDGET.equals(i.getAction()));
         try{
@@ -128,8 +176,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
             NotificationManager nm=getSystemService(NotificationManager.class);
             nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Speedometer tracking",NotificationManager.IMPORTANCE_LOW));
             if(nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE)throw new SecurityException("Notification disabled");
-            touchLocked=prefs.getBoolean("overlayLocked",false);touchThrough=prefs.getBoolean("overlayTouchThrough",false);tapThrough=prefs.getBoolean("overlayTapThrough",true);
-            requestedOpacity=OverlayOpacity.requested(prefs.getInt("overlayAlpha",85));
+            loadOverlayPreferences();
             Notification note=notification();
             if(Build.VERSION.SDK_INT>=29)startForeground(71,note,android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);else startForeground(71,note);
             if(SpeedWidget.paused(this)){shutdown();TrackingSwitch.startingFinished(this,false);return START_NOT_STICKY;}
@@ -137,9 +184,10 @@ public final class FloatingSpeedService extends Service implements LocationListe
             if(!homeOnly){wm=(WindowManager)getSystemService(WINDOW_SERVICE);createWidget();}
             lm=(LocationManager)getSystemService(LOCATION_SERVICE);
             if(!lm.isProviderEnabled(LocationManager.GPS_PROVIDER))throw new IllegalStateException("GPS disabled");
-            trackingSinceMs=SystemClock.elapsedRealtime();lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,500,0,this,Looper.getMainLooper());
-            started=true;active=this;SpeedWidget.setEnabled(this,SpeedWidget.present(this));TrackingSwitch.startingFinished(this,true);noticeKey="--";noticeAt=SystemClock.elapsedRealtime();handler.post(tick);if(!homeOnly)MainActivity.overlayReady(true);
-        }catch(RuntimeException ex){shutdown();if(homeOnly)TrackingSwitch.startingFinished(this,false);else MainActivity.overlayReady(false);}
+            trackingSinceMs=SystemClock.elapsedRealtime();dashboardOwnsGps=launcher&&MainActivity.isTracking();
+            if(!dashboardOwnsGps)lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,500,0,this,Looper.getMainLooper());
+            started=true;active=this;SpeedWidget.setEnabled(this,SpeedWidget.present(this));TrackingSwitch.startingFinished(this,true);noticeKey="--";noticeAt=SystemClock.elapsedRealtime();handler.post(tick);FloatingToggleWidget.renderAll(this);if(dashboardOwnsGps){SpeedNotice.clear(this);MainActivity.overlayEnded();}else if(!homeOnly&&!launcher)MainActivity.overlayReady(true);
+        }catch(RuntimeException ex){shutdown();if(homeOnly||launcher)TrackingSwitch.startingFinished(this,false);if(launcher)Toast.makeText(this,"Unable to start FLOAT. Open FW Speedometer first.",Toast.LENGTH_LONG).show();else if(!homeOnly)MainActivity.overlayReady(false);}
         return START_NOT_STICKY;
     }
     private void startDemo(boolean floating){
@@ -187,7 +235,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
     }
     private boolean temporaryThrough(){return temporaryUntil!=0;}
     private float windowOpacity(){return OverlayOpacity.windowForMode(touchThrough||temporaryThrough(),maximumOpacity(this));}
-    private float displayOpacity(){return temporaryThrough()?OverlayOpacity.temporaryRequested(requestedOpacity):requestedOpacity;}
+    private float displayOpacity(){return OverlayOpacity.forDisplay(requestedOpacity,prefs.getInt("overlayTapAlpha",Math.round(requestedOpacity*100)),temporaryThrough());}
     private int minimumTransparency(){return touchThrough?100-maximumOpacityPercent(this):0;}
     static int maximumOpacityPercent(Context c){return OverlayOpacity.maximumPercent(maximumOpacity(c));}
     private float effectiveOpacity(){return OverlayOpacity.visible(displayOpacity(),windowOpacity());}
@@ -433,6 +481,7 @@ public final class FloatingSpeedService extends Service implements LocationListe
         if(widget!=null&&wm!=null){try{wm.removeView(widget);}catch(RuntimeException ignored){}}
         widget=null;positionLoaded=false;if(tone!=null){tone.release();tone=null;}
         if(active==this)active=null;
+        FloatingToggleWidget.renderAll(this);
         if(!keepWidget&&SpeedWidget.enabled)SpeedWidget.setEnabled(this,false);else if(keepWidget&&!dashboardOwnsGps)SpeedWidget.clearFix(this);
         stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();TrackingTile.refresh(this);if(dashboardOwnsGps)MainActivity.overlayEnded();
     }
