@@ -29,6 +29,18 @@ public final class RoadLimitHighwayTest {
     eq(RoadLimitGeometry.ahead(boundary,l+.007,t,90,50,500,now)[0],0);
     List<RoadLimitGeometry.Zone> blocked=Arrays.asList(z(50,l-.01,l+.003,t-.001,t+.001,1,0),z(0,l+.003,l+.004,t-.001,t+.001,1,0),z(100,l+.004,l+.02,t-.001,t+.001,1,0));
     eq(RoadLimitGeometry.ahead(blocked,l+.001,t,90,50,500,now)[0],0);
+    // A tile can cover current position while not covering the full preview.
+    double edgeLon=172.020,edgeLat=-43.75;
+    if(!RoadLimitGeometry.coversTile(17200,-4375,.012,edgeLon,edgeLat,0))throw new AssertionError("Current position must remain eligible");
+    if(RoadLimitGeometry.coversTile(17200,-4375,.012,edgeLon,edgeLat,500))throw new AssertionError("Preview exceeds tile coverage");
+    double[] forward=RoadLimitGeometry.project(l,t,90,1000);
+    if(forward[0]<=l||Math.abs(forward[1]-t)>1e-8)throw new AssertionError("Eastward prefetch");
+    double[] south=RoadLimitGeometry.project(l,t,180,1000);
+    if(south[1]>=t||Math.abs(south[0]-l)>1e-8)throw new AssertionError("Southward prefetch");
+    List<RoadLimitGeometry.Zone> offset=Arrays.asList(z(100,l-.01,l+.004,t-.00004,t+.00004,1,0),z(50,l+.004,l+.02,t-.00004,t+.00004,1,0));
+    eq(RoadLimitGeometry.ahead(offset,l+.001,t+.00010,90,100,500,now)[0],50);
+    List<RoadLimitGeometry.Zone> narrowBlocked=new ArrayList<>(offset);narrowBlocked.add(z(0,l+.0039,l+.0041,t-.00004,t+.00004,1,0));
+    eq(RoadLimitGeometry.ahead(narrowBlocked,l+.001,t+.00010,90,100,500,now)[0],0);
     System.out.println("Highway matching tests passed");
   }
 }
