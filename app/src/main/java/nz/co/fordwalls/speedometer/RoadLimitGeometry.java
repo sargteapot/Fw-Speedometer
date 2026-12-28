@@ -68,17 +68,32 @@ final class RoadLimitGeometry {
         if(candidate(zones,lon-dx,lat-dy,radius,now)!=nearby||candidate(zones,lon+dx,lat+dy,radius,now)!=nearby)return 0;
         return nearby;
     }
+    static boolean coversTile(int x,int y,double pad,double lon,double lat,int preview){
+        double dy=(preview+65)/111320d,dx=dy/Math.cos(Math.toRadians(lat));
+        return lon-dx>=x/100d-pad&&lon+dx<=(x+1)/100d+pad&&lat-dy>=y/100d-pad&&lat+dy<=(y+1)/100d+pad;
+    }
+    static double[] project(double lon,double lat,double bearing,double distance){
+        double rad=Math.toRadians(bearing);
+        return new double[]{lon+distance*Math.sin(rad)/(111320*Math.cos(Math.toRadians(lat))),lat+distance*Math.cos(rad)/111320};
+    }
+    // A narrow mapped corridor can be a few metres off the straight GPS projection.
+    // Require one unique nearby limit at each sample, plus continuity and a confirming sample below.
+    private static int previewMatch(List<Zone> zones,double lon,double lat,long now){
+        for(Zone z:zones)if(z.limit<=0&&z.active(now)&&z.relation(lon,lat,10)!=0)return -1;
+        return candidate(zones,lon,lat,10,now);
+    }
     static int[] ahead(List<Zone> zones,double lon,double lat,double bearing,int current,int range,long now){
         if(current<=0||range<=0||!Double.isFinite(bearing))return new int[]{0,0};
         double rad=Math.toRadians(bearing),sx=111320*Math.cos(Math.toRadians(lat));
         // Only warn on a continuous straight projection through known polygons.
         int gaps=0;
         for(int d=20;d<=range;d+=20){
-            int next=match(zones,lon+d*Math.sin(rad)/sx,lat+d*Math.cos(rad)/111320,0,now);
+            int next=previewMatch(zones,lon+d*Math.sin(rad)/sx,lat+d*Math.cos(rad)/111320,now);
+            if(next<0)return new int[]{0,0};
             if(next==0){if(++gaps>1)return new int[]{0,0};continue;}
             gaps=0;
             if(next!=current){
-                int confirm=match(zones,lon+(d+20)*Math.sin(rad)/sx,lat+(d+20)*Math.cos(rad)/111320,0,now);
+                int confirm=previewMatch(zones,lon+(d+20)*Math.sin(rad)/sx,lat+(d+20)*Math.cos(rad)/111320,now);
                 return confirm==next?new int[]{next,d}:new int[]{0,0};
             }
         }
