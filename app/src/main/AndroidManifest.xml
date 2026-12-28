@@ -28,6 +28,10 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_brief_analogue"/>
         </receiver>
+        <receiver android:name=".FloatingToggleWidget" android:exported="false" android:label="FW Speedometer · Floating toggle">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_float_toggle"/>
+        </receiver>
         <activity android:name=".ResumeTrackingActivity" android:exported="false" android:excludeFromRecents="true"/>
         <service android:name=".TrackingTile" android:exported="true" android:label="FW Speedometer" android:icon="@drawable/ic_speed" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
