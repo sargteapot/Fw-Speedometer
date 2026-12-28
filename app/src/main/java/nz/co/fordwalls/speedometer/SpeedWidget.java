@@ -49,7 +49,7 @@ public class SpeedWidget extends AppWidgetProvider {
         for(int id:ids)renderInstance(c,id);
     }
     @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle options){renderInstance(c,id);}
-    @Override public void onDeleted(Context c,int[] ids){for(int id:ids)taps.remove(id);if(!present(c)&&enabled){setEnabled(c,false);if(!SpeedNotice.enabled(c)&&!MainActivity.isTracking())TrackingSwitch.stop(c,false);}}
+    @Override public void onDeleted(Context c,int[] ids){for(int id:ids)taps.remove(id);if(!present(c)&&enabled){setEnabled(c,false);if(!SpeedNotice.enabled(c)&&!MainActivity.isTracking()&&!FloatingSpeedService.hasOverlay())TrackingSwitch.stop(c,false);}}
     @Override public void onReceive(Context c,Intent i){
         if(!TAP.equals(i.getAction())){super.onReceive(c,i);return;}
         int id=i.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,-1);
