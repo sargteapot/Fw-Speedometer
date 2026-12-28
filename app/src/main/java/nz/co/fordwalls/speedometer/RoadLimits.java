@@ -17,13 +17,12 @@ import java.util.concurrent.*;
 final class RoadLimits {
     private static final String URL="https://services.arcgis.com/CXBb7LAjgIIdcsPt/arcgis/rest/services/SpeedLimitZoneFull__View/FeatureServer/0/query";
     private static final long TTL=24*60*60*1000L;
-    private static final int MAX_BYTES=5*1024*1024,MAX_TILES=16;
+    private static final int MAX_BYTES=5*1024*1024,MAX_TILES=32;
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static final ExecutorService LOAD=Executors.newSingleThreadExecutor(),MATCH=Executors.newSingleThreadExecutor();
     // Main-thread state; tile geometries are immutable once parsed.
     private static final LinkedHashMap<String,Tile> tiles=new LinkedHashMap<>(4,.75f,true);
-    private static String failedKey="";
-    private static long failedAt;
+    private static final LinkedHashMap<String,Long> failedTiles=new LinkedHashMap<>();
     private static boolean loading,matching;
     private static long generation;
     private static Location latest;
@@ -39,8 +38,7 @@ final class RoadLimits {
         boolean fresh(long now){return now>=at&&now-at<=TTL;}
         // Only use a tile when it covers the GPS uncertainty and full preview.
         boolean covers(double lon,double lat,int preview){
-            double dy=(preview+65)/111320d,dx=dy/Math.cos(Math.toRadians(lat));
-            return lon-dx>=x/100d-PAD&&lon+dx<=(x+1)/100d+PAD&&lat-dy>=y/100d-PAD&&lat+dy<=(y+1)/100d+PAD;
+            return RoadLimitGeometry.coversTile(x,y,PAD,lon,lat,preview);
         }
     }
     static final class Result {
@@ -66,27 +64,47 @@ final class RoadLimits {
     }
     static boolean approximate(SharedPreferences p){return current(p).current>0&&approximate;}
     static String status(SharedPreferences p){return current(p).current>0?(approximate?"NEAR ROAD · ESTIMATE":"CHECK ROAD SIGNS"):result.current>0?"REFRESHING MAP":status;}
+    static String lastKnownStatus(SharedPreferences p){
+        String state=status(p);
+        if(state.equals("LOADING MAP")||state.equals("REFRESHING MAP"))return "LAST · LOADING";
+        if(state.equals("MAP UNAVAILABLE"))return "LAST · NO MAP";
+        if(state.equals("GPS UNCERTAIN")||state.equals("WAITING FOR GPS"))return "LAST · GPS";
+        return "LAST · NO MATCH";
+    }
     static int effective(SharedPreferences p,String vehicle){return approximate(p)?0:RoadLimitGeometry.effective(current(p).current,cap(p,vehicle));}
+    private static Tile choose(double lon,double lat,int preview,long now){
+        for(Tile tile:tiles.values())if(tile.fresh(now)&&tile.covers(lon,lat,preview))return tile;
+        return null;
+    }
+    private static void requestTile(Context c,double lon,double lat,long now){
+        if(loading||lat< -48||lat> -33||lon<165||lon>180)return;
+        final int x=(int)Math.floor(lon*100),y=(int)Math.floor(lat*100);final String key=x+"_"+y;
+        Tile known=tiles.get(key);if(known!=null&&known.fresh(now))return;
+        Long failed=failedTiles.get(key);if(failed!=null&&now-failed<15000)return;
+        loading=true;final Context app=c.getApplicationContext();
+        LOAD.execute(()->{
+            Tile tile=null;try{tile=load(app,key,x,y);}catch(Exception ignored){}
+            final Tile received=tile;MAIN.post(()->{loading=false;if(received!=null){tiles.put(key,received);while(tiles.size()>6)tiles.remove(tiles.keySet().iterator().next());failedTiles.remove(key);}else{failedTiles.put(key,System.currentTimeMillis());while(failedTiles.size()>24)failedTiles.remove(failedTiles.keySet().iterator().next());}});
+        });
+    }
     static void sample(Context c,SharedPreferences p,Location fix){
         if(!enabled(p)||DemoSession.active()){if(latest!=null||lastKnown>0)reset();return;}
         double lat=fix.getLatitude(),lon=fix.getLongitude();
-        if(!fix.hasAccuracy()||fix.getAccuracy()>30||lat< -48||lat> -33||lon<165||lon>180){clear();return;}
+        if(!fix.hasAccuracy()||fix.getAccuracy()>30||lat< -48||lat> -33||lon<165||lon>180){clear();status="GPS UNCERTAIN";return;}
         latest=new Location(fix);
-        final int x=(int)Math.floor(lon*100),y=(int)Math.floor(lat*100),range=warningRange(p);
-        final String key=x+"_"+y;long now=System.currentTimeMillis();
-        Tile preferred=tiles.get(key),chosen=null;
-        if(preferred!=null&&preferred.fresh(now)&&preferred.covers(lon,lat,range))chosen=preferred;
-        if(chosen==null)for(Tile tile:tiles.values())if(tile.fresh(now)&&tile.covers(lon,lat,range)){chosen=tile;break;}
-        if((preferred==null||!preferred.fresh(now))&&!loading&&(!key.equals(failedKey)||now-failedAt>15000)){
-            loading=true; final Context app=c.getApplicationContext();
-            LOAD.execute(()->{
-                Tile tile=null;try{tile=load(app,key,x,y);}catch(Exception ignored){}
-                final Tile received=tile;MAIN.post(()->{loading=false;if(received!=null){tiles.put(key,received);while(tiles.size()>4)tiles.remove(tiles.keySet().iterator().next());failedKey="";}else{failedKey=key;failedAt=System.currentTimeMillis();}});
-            });
+        final int range=warningRange(p);long now=System.currentTimeMillis();
+        final double bearing=fix.hasBearing()&&fix.hasSpeed()&&fix.getSpeed()>=3&&(!fix.hasBearingAccuracy()||fix.getBearingAccuracyDegrees()<=20)?fix.getBearing():Double.NaN;
+        // Keep current matching even if the full advance-warning area is not yet loaded.
+        Tile preview=choose(lon,lat,range,now),chosen=preview!=null?preview:choose(lon,lat,0,now);
+        if(preview==null)requestTile(c,lon,lat,now);
+        else if(!loading&&Double.isFinite(bearing)){
+            // Prefetch a coarse tile in the direction of travel before crossing the cache edge.
+            double[] forward=RoadLimitGeometry.project(lon,lat,bearing,Math.max(450,Math.min(1400,fix.getSpeed()*45)));
+            if(choose(forward[0],forward[1],range,now)==null)requestTile(c,forward[0],forward[1],now);
         }
         if(chosen==null){status=loading?"LOADING MAP":"MAP UNAVAILABLE";return;}if(matching)return;
         final Tile region=chosen;
-        final double bearing=fix.hasBearing()&&fix.hasSpeed()&&fix.getSpeed()>=3&&(!fix.hasBearingAccuracy()||fix.getBearingAccuracyDegrees()<=20)?fix.getBearing():Double.NaN;
+        final int availableRange=preview!=null?range:0;
         final double radius=Math.max(4,fix.getAccuracy()+2);final long epoch=generation,stamp=fix.getElapsedRealtimeNanos()/1000000;
         matching=true;
         MATCH.execute(()->{
@@ -96,7 +114,7 @@ final class RoadLimits {
                 int exact=RoadLimitGeometry.match(region.zones,lon,lat,radius,time);
                 int limit=exact>0?exact:RoadLimitGeometry.matchDriving(region.zones,lon,lat,radius,bearing,time);
                 near=exact==0&&limit>0;
-                int[] ahead=RoadLimitGeometry.ahead(region.zones,lon,lat,bearing,limit,range,time);
+                int[] ahead=RoadLimitGeometry.ahead(region.zones,lon,lat,bearing,limit,availableRange,time);
                 next=new Result(limit,ahead[0],ahead[1],lon,lat,stamp);
             }catch(RuntimeException ignored){}
             final Result done=next;final boolean estimated=near;MAIN.post(()->{matching=false;if(epoch==generation){result=done;approximate=estimated;if(!estimated&&current(p).current>0)lastKnown=done.current;status=done.current>0?"CHECK ROAD SIGNS":"NO CLEAR ROAD MATCH";}});
