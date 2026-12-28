@@ -5,6 +5,7 @@ final class OverlayOpacity {
     static final long TEMPORARY_MS=5000L;
     // No additional fade: WindowManager's touch-through cap is the only limit.
     static float temporaryRequested(float requested){return clamp(requested);}
+    static float forDisplay(float normal,int tapPercent,boolean temporary){return temporary?requested(tapPercent):clamp(normal);}
     private static float clamp(float value){return Math.max(0f,Math.min(1f,value));}
     static float requested(int percent){return Math.max(20,Math.min(100,percent))/100f;}
     static float window(float limit){return clamp(limit);}
